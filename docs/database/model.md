@@ -1,0 +1,127 @@
+# Relational model
+
+```mermaid
+erDiagram
+  ACCOUNT ||--o{ AUDIT_EVENT : acts
+  VILLAGE ||--o{ VILLAGE_NAME : has
+  VILLAGE ||--o{ POPULATION : has
+  VILLAGE ||--o{ KNOWLEDGE_ENTRY : has
+  VILLAGE ||--o{ NEARBY_PLACE : describes
+  VILLAGE o|--o{ NEARBY_PLACE : identifies
+  VILLAGE ||--o{ AUDIT_EVENT : owns
+  SOURCE ||--o{ POPULATION : supports
+  SOURCE o|--o{ VILLAGE : supports
+  SOURCE o|--o{ VILLAGE_NAME : supports
+  SOURCE o|--o{ NEARBY_PLACE : supports
+  SOURCE o|--o{ KNOWLEDGE_ENTRY : supports
+  ACCOUNT {
+    uuid id PK
+    text email UK
+    text password_hash
+    text role
+    bool active
+    timestamptz created_at
+    timestamptz updated_at
+  }
+  SOURCE {
+    uuid id PK
+    text title
+    text citation
+    text url
+    timestamptz created_at
+  }
+  VILLAGE {
+    uuid id PK
+    text slug UK
+    text name_ar
+    text name_en
+    text name_origin
+    text governorate
+    text municipality
+    text location_description
+    text historical_overview
+    float latitude
+    float longitude
+    float elevation_m
+    float land_area_km2
+    uuid source_id FK
+    text status
+    int version
+    timestamptz created_at
+    timestamptz updated_at
+    timestamptz archived_at
+  }
+  VILLAGE_NAME {
+    uuid id PK
+    uuid village_id FK
+    uuid source_id FK
+    text kind
+    text name
+    text language
+    text status
+    int version
+    timestamptz created_at
+    timestamptz updated_at
+    timestamptz archived_at
+  }
+  POPULATION {
+    uuid id PK
+    uuid village_id FK
+    uuid source_id FK
+    int value
+    int reference_year
+    date reference_date
+    text status
+    int version
+    timestamptz created_at
+    timestamptz updated_at
+    timestamptz archived_at
+  }
+  KNOWLEDGE_ENTRY {
+    uuid id PK
+    uuid village_id FK
+    uuid source_id FK
+    text category
+    text kind
+    text title
+    text description
+    date event_date
+    text status
+    int version
+    timestamptz created_at
+    timestamptz updated_at
+    timestamptz archived_at
+  }
+  NEARBY_PLACE {
+    uuid id PK
+    uuid village_id FK
+    uuid target_village_id FK
+    uuid source_id FK
+    text kind
+    text name
+    text relationship
+    float distance_km
+    text status
+    int version
+    timestamptz created_at
+    timestamptz updated_at
+    timestamptz archived_at
+  }
+  AUDIT_EVENT {
+    uuid id PK
+    uuid village_id FK
+    uuid actor_id FK
+    uuid entity_id
+    text resource
+    text action
+    jsonb before
+    jsonb after
+    timestamptz created_at
+  }
+```
+
+The village slug is a stable identifier and stays reserved after archival. Optional details can be filled later. Sources are independently reusable immutable citations. A different source can report a different population for the same year. Each source has at most one active claim per village and year. There can be at most one active verified population per village and year. A reviewer can reject the prior verified claim before verifying a replacement. Audit snapshots retain the previous claim on updates. Dates, when provided, agree with the record year.
+
+Current names and one overview live on the village. Historical claims and names have independent provenance and review. A categorized knowledge entry shares the same lifecycle across events, cultural heritage, landmarks, economy and facilities. Nearby places can point to an existing village or identify an external locality by name.
+
+A village row lock serializes mutations for one village, including child edits and archival. Version checks prevent stale updates. The data change and audit append commit together. Parent archival suppresses child reads and mutations while preserving audits. A requested review transition requires a citation and a version. Ordinary edits return a previously reviewed item to pending.
