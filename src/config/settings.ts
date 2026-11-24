@@ -1,0 +1,69 @@
+import { existsSync } from "node:fs";
+import { loadEnvFile } from "node:process";
+import { z } from "zod";
+
+const int = (fallback: number, min: number, max: number) =>
+  z.coerce.number().int().min(min).max(max).default(fallback);
+
+const schema = z.object({
+  NODE_ENV: z
+    .enum(["development", "test", "production"])
+    .default("development"),
+  PORT: int(3000, 1, 65535),
+  DATABASE_URL: z
+    .string()
+    .url()
+    .regex(/^postgres(?:ql)?:\/\//),
+  DB_POOL_SIZE: int(10, 1, 100),
+  JWT_SECRET: z.string().min(32),
+  JWT_TTL_SECONDS: int(900, 60, 86400),
+  BCRYPT_ROUNDS: int(12, 10, 15),
+  CORS_ORIGINS: z
+    .string()
+    .default("")
+    .transform((value) =>
+      value
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean),
+    )
+    .pipe(
+      z.array(
+        z
+          .string()
+          .url()
+          .regex(/^https?:\/\/[^/]+$/),
+      ),
+    ),
+  RATE_LIMIT: int(180, 1, 100000),
+  LOGIN_RATE_LIMIT: int(10, 1, 10000),
+  LOG_LEVEL: z.enum(["silent", "error", "info"]).default("info"),
+  GEOCODER_URL: z
+    .string()
+    .url()
+    .regex(/^https?:\/\//)
+    .default("https://nominatim.openstreetmap.org/search"),
+  GEOCODER_USER_AGENT: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.string().min(5).optional(),
+  ),
+  GEOCODER_TIMEOUT_MS: int(1800, 100, 10000),
+  GEOCODER_INTERVAL_MS: int(1100, 1000, 60000),
+  GEOCODER_CACHE_TTL_SECONDS: int(86400, 1, 604800),
+  GEOCODER_CACHE_SIZE: int(500, 1, 10000),
+});
+
+export type Settings = z.infer<typeof schema>;
+export const SETTINGS = Symbol("SETTINGS");
+
+export function readSettings(env: NodeJS.ProcessEnv = process.env): Settings {
+  if (env === process.env && existsSync(".env")) loadEnvFile(".env");
+  const result = schema.safeParse(env);
+  if (!result.success) {
+    throw new Error(
+      "Invalid configuration: " +
+        result.error.issues.map((issue) => issue.path.join(".")).join(", "),
+    );
+  }
+  return result.data;
+}

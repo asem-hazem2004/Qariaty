@@ -1,0 +1,30 @@
+import "reflect-metadata";
+import { mkdir, writeFile } from "node:fs/promises";
+import { createApp, openApi } from "./application";
+import { readSettings } from "./config/settings";
+
+async function main() {
+  // This process generates metadata with a disconnected datasource.
+  const settings = readSettings({
+    NODE_ENV: "test",
+    DATABASE_URL: "postgresql://unused@localhost/unused",
+    JWT_SECRET: "openapi-export-only-no-runtime-secret",
+    BCRYPT_ROUNDS: "10",
+    LOG_LEVEL: "silent",
+  });
+  const app = await createApp(settings, false);
+  try {
+    await mkdir("docs/api", { recursive: true });
+    await writeFile(
+      "docs/api/openapi.json",
+      JSON.stringify(openApi(app), null, 2) + "\n",
+    );
+  } finally {
+    await app.close();
+  }
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

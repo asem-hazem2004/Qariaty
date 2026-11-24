@@ -1,0 +1,8 @@
+node_modules
+dist
+coverage
+.local
+package-lock.json
+performance/results
+requirements.pdf
+docs/api/openapi.json

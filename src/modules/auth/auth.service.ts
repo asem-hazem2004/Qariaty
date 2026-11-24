@@ -1,0 +1,155 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+} from "@nestjs/common";
+import { JwtService } from "@nestjs/jwt";
+import * as bcrypt from "bcrypt";
+import { randomBytes } from "node:crypto";
+import { DataSource } from "typeorm";
+import { PageQuery, offset, pageOf } from "../../common/http";
+import { SETTINGS, Settings } from "../../config/settings";
+import { DATABASE } from "../../database/database";
+import { Account, Role } from "../../database/models";
+import {
+  AccountView,
+  CreateAccountDto,
+  LoginDto,
+  UpdateAccountDto,
+} from "./auth.dto";
+import { hashPassword, validatePassword } from "./credentials";
+
+export function accountView(account: Account): AccountView {
+  const { id, email, role, active, createdAt, updatedAt } = account;
+  return { id, email, role, active, createdAt, updatedAt };
+}
+
+@Injectable()
+export class AuthService {
+  private readonly dummyHash: Promise<string>;
+
+  constructor(
+    @Inject(DATABASE) private readonly db: DataSource,
+    private readonly jwt: JwtService,
+    @Inject(SETTINGS) private readonly settings: Settings,
+  ) {
+    this.dummyHash = bcrypt.hash(
+      randomBytes(24).toString("hex"),
+      settings.BCRYPT_ROUNDS,
+    );
+  }
+
+  async login(input: LoginDto) {
+    validatePassword(input.password);
+    const account = await this.db
+      .getRepository(Account)
+      .createQueryBuilder("account")
+      .addSelect("account.passwordHash")
+      .where("account.email = :email", { email: input.email })
+      .getOne();
+    const matched = await bcrypt.compare(
+      input.password,
+      account?.passwordHash ?? (await this.dummyHash),
+    );
+    if (!matched || !account?.active)
+      throw new UnauthorizedException("Invalid credentials");
+    return {
+      accessToken: await this.jwt.signAsync({ sub: account.id }),
+      tokenType: "Bearer",
+      expiresIn: this.settings.JWT_TTL_SECONDS,
+    };
+  }
+
+  async authenticate(token: string): Promise<AccountView> {
+    let subject: string;
+    try {
+      const payload = await this.jwt.verifyAsync<{ sub?: unknown }>(token);
+      if (
+        typeof payload.sub !== "string" ||
+        !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(payload.sub)
+      )
+        throw new Error();
+      subject = payload.sub;
+    } catch {
+      throw new UnauthorizedException("Invalid or expired access token");
+    }
+    const account = await this.db
+      .getRepository(Account)
+      .findOneBy({ id: subject, active: true });
+    if (!account) throw new UnauthorizedException("Account unavailable");
+    return accountView(account);
+  }
+
+  async list(query: PageQuery) {
+    const [accounts, total] = await this.db
+      .getRepository(Account)
+      .findAndCount({
+        order: { email: "ASC" },
+        skip: offset(query),
+        take: query.limit,
+      });
+    return pageOf(accounts.map(accountView), total, query);
+  }
+
+  async create(input: CreateAccountDto): Promise<AccountView> {
+    const accounts = this.db.getRepository(Account);
+    const passwordHash = await hashPassword(
+      input.password,
+      this.settings.BCRYPT_ROUNDS,
+    );
+    try {
+      const account = await accounts.save(
+        accounts.create({
+          email: input.email,
+          role: input.role,
+          active: true,
+          passwordHash,
+        }),
+      );
+      return accountView(account);
+    } catch (error) {
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        error.code === "23505"
+      ) {
+        throw new ConflictException("Account email already exists");
+      }
+      throw error;
+    }
+  }
+
+  async update(
+    actorId: string,
+    targetId: string,
+    input: UpdateAccountDto,
+  ): Promise<AccountView> {
+    if (actorId === targetId)
+      throw new ForbiddenException(
+        "Administrators cannot change their own role or active state",
+      );
+    if (input.role === undefined && input.active === undefined)
+      throw new BadRequestException("Provide a role or active state");
+    return this.db.transaction(async (manager) => {
+      // Serialize account management and recheck the actor so concurrent admins cannot lock each other out.
+      await manager.query("SELECT pg_advisory_xact_lock(671102)");
+      const accounts = manager.getRepository(Account);
+      const actor = await accounts.findOneBy({
+        id: actorId,
+        active: true,
+        role: Role.ADMIN,
+      });
+      if (!actor)
+        throw new ForbiddenException("Administrator account required");
+      const account = await accounts.findOneBy({ id: targetId });
+      if (!account) throw new NotFoundException("Account not found");
+      accounts.merge(account, input);
+      return accountView(await accounts.save(account));
+    });
+  }
+}
