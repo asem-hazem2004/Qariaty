@@ -17,6 +17,15 @@ export enum Status {
   VERIFIED = "VERIFIED",
   REJECTED = "REJECTED",
 }
+export enum SourceType {
+  BOOK = "BOOK",
+  ARTICLE = "ARTICLE",
+  WEBSITE = "WEBSITE",
+  ARCHIVE = "ARCHIVE",
+  REPORT = "REPORT",
+  INTERVIEW = "INTERVIEW",
+  OTHER = "OTHER",
+}
 export enum NameKind {
   ALTERNATIVE = "ALTERNATIVE",
   TRANSLITERATION = "TRANSLITERATION",
@@ -84,7 +93,15 @@ export class Source {
   @PrimaryGeneratedColumn("uuid") id!: string;
   @Column("text") title!: string;
   @Column("text") citation!: string;
+  @Column("text", { name: "source_type", default: SourceType.OTHER })
+  sourceType!: SourceType;
+  @Column("text", { nullable: true }) publisher!: string | null;
   @Column("text", { nullable: true }) url!: string | null;
+  @Column("text", { nullable: true }) language!: string | null;
+  @Column("date", { name: "publication_date", nullable: true })
+  publicationDate!: string | null;
+  @Column("date", { name: "access_date", nullable: true })
+  accessDate!: string | null;
   @CreateDateColumn({ name: "created_at", type: "timestamptz" })
   createdAt!: Date;
 }

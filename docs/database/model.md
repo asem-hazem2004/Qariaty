@@ -27,7 +27,12 @@ erDiagram
     uuid id PK
     text title
     text citation
+    text source_type
+    text publisher
     text url
+    text language
+    date publication_date
+    date access_date
     timestamptz created_at
   }
   VILLAGE {
@@ -120,8 +125,12 @@ erDiagram
   }
 ```
 
-The village slug is a stable identifier and stays reserved after archival. Optional details can be filled later. Sources are independently reusable immutable citations. A different source can report a different population for the same year. Each source has at most one active claim per village and year. There can be at most one active verified population per village and year. A reviewer can reject the prior verified claim before verifying a replacement. Audit snapshots retain the previous claim on updates. Dates, when provided, agree with the record year.
+The village slug is a stable identifier and stays reserved after archival. Optional details can be filled later. Sources are independently reusable immutable citations with a type, citation, optional publisher, URL, language and publication/access dates. Website sources require an HTTP(S) URL, and an access date cannot precede publication. A source referenced by a record cannot be deleted because foreign keys use restrictive deletion.
+
+A different source can report a different population for the same year. Each source has at most one active claim per village and year. There can be at most one active verified population per village and year. A reviewer can reject the prior verified claim before verifying a replacement. Population claims and historical, heritage, landmark, village overview and name-origin information must cite an existing source. Audit snapshots retain the previous claim on updates. Dates, when provided, agree with the record year.
+
+The provenance constraints are not validated against legacy rows during migration, so existing records are preserved without being silently rewritten. New or updated records must meet the provenance rules.
 
 Current names and one overview live on the village. Historical claims and names have independent provenance and review. A categorized knowledge entry shares the same lifecycle across events, cultural heritage, landmarks, economy and facilities. Nearby places can point to an existing village or identify an external locality by name.
 
-A village row lock serializes mutations for one village, including child edits and archival. Version checks prevent stale updates. The data change and audit append commit together. Parent archival suppresses child reads and mutations while preserving audits. A requested review transition requires a citation and a version. Ordinary edits return a previously reviewed item to pending.
+A village row lock serializes mutations for one village, including child edits and archival. Version checks prevent stale updates. The data change and audit append commit together. Parent archival suppresses child reads and mutations while preserving audits. New records are pending; authorized reviewers can verify or reject pending records, and can reject a verified record when correcting it. Rejected records must be edited (which records the prior state in audit history and returns the item to pending) before a new verification. Verification rechecks record rules and source existence. Ordinary edits return a previously reviewed item to pending.

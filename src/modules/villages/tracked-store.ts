@@ -19,7 +19,9 @@ import { DATABASE } from "../../database/database";
 import {
   AuditAction,
   AuditEvent,
+  Category,
   KnowledgeEntry,
+  NameKind,
   NearbyPlace,
   Population,
   Source,
@@ -241,8 +243,11 @@ export class TrackedStore {
       id,
       review.version,
       review.status === Status.VERIFIED ? "VERIFY" : "REJECT",
-      (record) => {
+      async (record, _repository, manager) => {
         checkReview(record, review.status);
+        if (review.status === Status.VERIFIED) {
+          await this.validate(resource, record, manager);
+        }
         record.status = review.status;
       },
     );
@@ -310,6 +315,20 @@ export class TrackedStore {
     record: T,
     manager: EntityManager,
   ) {
+    const requiresSource =
+      record instanceof Population ||
+      (record instanceof Village &&
+        (record.nameOrigin != null || record.historicalOverview != null)) ||
+      (record instanceof VillageName && record.kind === NameKind.HISTORICAL) ||
+      (record instanceof KnowledgeEntry &&
+        [Category.HISTORY, Category.HERITAGE, Category.LANDMARK].includes(
+          record.category,
+        ));
+    if (requiresSource && !record.sourceId) {
+      throw new BadRequestException(
+        "A source is required for this historical or population record",
+      );
+    }
     if (
       record.sourceId &&
       !(await manager.getRepository(Source).existsBy({ id: record.sourceId }))

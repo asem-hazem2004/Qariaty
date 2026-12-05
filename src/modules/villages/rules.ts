@@ -72,9 +72,9 @@ export function checkReview(
     throw new ConflictException(
       "Resource already has the requested review status",
     );
-  if (status === Status.VERIFIED && !entity.sourceId) {
+  if (status === Status.VERIFIED && entity.status === Status.REJECTED) {
     throw new ConflictException(
-      "Attach a source before verifying this resource",
+      "Rejected resources must be edited and resubmitted before verification",
     );
   }
 }

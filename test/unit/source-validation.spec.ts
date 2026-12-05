@@ -1,0 +1,78 @@
+import { plainToInstance } from "class-transformer";
+import { validate } from "class-validator";
+import { DataSource } from "typeorm";
+import {
+  SourceInput,
+  SourceService,
+} from "../../src/modules/sources/source.module";
+
+const validSource = {
+  title: "Village archive",
+  citation: "Collection 2, document 17",
+};
+
+async function errors(value: Record<string, unknown>) {
+  return validate(plainToInstance(SourceInput, value));
+}
+
+describe("source metadata validation", () => {
+  it("accepts a source with optional metadata and persists it", async () => {
+    const repository = {
+      create: jest.fn((input: object) => input),
+      save: jest.fn(async (source: object) => source),
+    };
+    const service = new SourceService({
+      getRepository: jest.fn(() => repository),
+    } as unknown as DataSource);
+    const input = plainToInstance(SourceInput, {
+      ...validSource,
+      sourceType: "WEBSITE",
+      publisher: "Local archive",
+      url: "https://example.org/catalogue",
+      language: "ar",
+      publicationDate: "2020-01-01",
+      accessDate: "2025-01-01",
+    });
+
+    expect(await validate(input)).toHaveLength(0);
+    await service.create(input);
+    expect(repository.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sourceType: "WEBSITE",
+        publisher: "Local archive",
+        publicationDate: "2020-01-01",
+        accessDate: "2025-01-01",
+      }),
+    );
+  });
+
+  it("accepts a source with only the required citation fields", async () => {
+    expect(await errors(validSource)).toHaveLength(0);
+  });
+
+  it("requires a URL for website sources", async () => {
+    const result = await errors({ ...validSource, sourceType: "WEBSITE" });
+    expect(result.some((error) => error.property === "url")).toBe(true);
+  });
+
+  it("rejects malformed URLs and dates", async () => {
+    const result = await errors({
+      ...validSource,
+      sourceType: "WEBSITE",
+      url: "not a URL",
+      publicationDate: "2021-02-29",
+    });
+    expect(result.map((error) => error.property)).toEqual(
+      expect.arrayContaining(["url", "publicationDate"]),
+    );
+  });
+
+  it("rejects access dates earlier than publication dates", async () => {
+    const result = await errors({
+      ...validSource,
+      publicationDate: "2021-06-02",
+      accessDate: "2021-06-01",
+    });
+    expect(result.some((error) => error.property === "accessDate")).toBe(true);
+  });
+});

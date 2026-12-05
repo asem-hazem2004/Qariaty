@@ -19,13 +19,38 @@ import {
   ApiPropertyOptional,
   ApiTags,
 } from "@nestjs/swagger";
-import { IsOptional, IsString, IsUrl, Length } from "class-validator";
+import {
+  IsDateString,
+  IsEnum,
+  IsOptional,
+  IsString,
+  IsUrl,
+  Length,
+  Matches,
+  Validate,
+  ValidateIf,
+  ValidationArguments,
+  ValidatorConstraint,
+  ValidatorConstraintInterface,
+} from "class-validator";
 import { DataSource } from "typeorm";
 import { ApiErrors, offset, PageQuery, pageOf, Trim } from "../../common/http";
 import { ApiPage, Operation } from "../../common/openapi";
 import { DATABASE } from "../../database/database";
-import { Source } from "../../database/models";
+import { Source, SourceType } from "../../database/models";
 import { Roles, writers } from "../auth/access";
+
+@ValidatorConstraint({ name: "sourceDateOrder", async: false })
+class SourceDateOrder implements ValidatorConstraintInterface {
+  validate(accessDate: string | null | undefined, args: ValidationArguments) {
+    const publicationDate = (args.object as SourceInput).publicationDate;
+    return !accessDate || !publicationDate || accessDate >= publicationDate;
+  }
+
+  defaultMessage() {
+    return "accessDate must not be earlier than publicationDate";
+  }
+}
 
 export class SourceInput {
   @ApiProperty({ example: "Archive catalogue", maxLength: 200 })
@@ -43,6 +68,18 @@ export class SourceInput {
   @Length(1, 2000)
   citation!: string;
 
+  @ApiPropertyOptional({ enum: SourceType, default: SourceType.OTHER })
+  @IsOptional()
+  @IsEnum(SourceType)
+  sourceType: SourceType = SourceType.OTHER;
+
+  @ApiPropertyOptional({ type: String, maxLength: 300, nullable: true })
+  @Trim()
+  @IsOptional()
+  @IsString()
+  @Length(1, 300)
+  publisher?: string | null;
+
   @ApiPropertyOptional({
     type: String,
     format: "uri",
@@ -50,7 +87,11 @@ export class SourceInput {
     maxLength: 2000,
   })
   @Trim()
-  @IsOptional()
+  @ValidateIf(
+    (source: SourceInput, value: string | null | undefined) =>
+      source.sourceType === SourceType.WEBSITE ||
+      (value !== undefined && value !== null),
+  )
   @IsString()
   @Length(1, 2000)
   @IsUrl({
@@ -59,6 +100,36 @@ export class SourceInput {
     disallow_auth: true,
   })
   url?: string | null;
+
+  @ApiPropertyOptional({ type: String, maxLength: 35, nullable: true })
+  @Trim()
+  @IsOptional()
+  @IsString()
+  @Length(1, 35)
+  language?: string | null;
+
+  @ApiPropertyOptional({
+    type: String,
+    format: "date",
+    nullable: true,
+    example: "1997-01-01",
+  })
+  @IsOptional()
+  @Matches(/^(?!0000)\d{4}-\d{2}-\d{2}$/)
+  @IsDateString({ strict: true })
+  publicationDate?: string | null;
+
+  @ApiPropertyOptional({
+    type: String,
+    format: "date",
+    nullable: true,
+    example: "2025-01-01",
+  })
+  @IsOptional()
+  @Matches(/^(?!0000)\d{4}-\d{2}-\d{2}$/)
+  @IsDateString({ strict: true })
+  @Validate(SourceDateOrder)
+  accessDate?: string | null;
 }
 
 export class SourceView extends SourceInput {
@@ -67,7 +138,7 @@ export class SourceView extends SourceInput {
 }
 
 @Injectable()
-class SourceService {
+export class SourceService {
   constructor(@Inject(DATABASE) private readonly db: DataSource) {}
 
   async list(query: PageQuery) {
