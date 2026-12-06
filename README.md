@@ -512,6 +512,8 @@ Additional documentation is available in:
 
 - `docs/architecture/design.md` – System architecture and Nominatim integration design.
 - `docs/database/model.md` – Database model documentation.
+- `docs/security/SECURITY_REVIEW.md` – Consolidated security review.
+- `docs/security/AUTHN_AUTHZ.md` – Authentication and authorization guide.
 - `.env.example` – Environment configuration reference.
 
 # Deliverables Summary
