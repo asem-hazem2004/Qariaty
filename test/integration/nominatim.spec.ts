@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { Settings, readSettings } from "../../src/config/settings";
 import {
   GeocodeResult,
@@ -17,7 +18,7 @@ function makeSettings(overrides: Partial<Settings> = {}): Settings {
   return {
     ...readSettings({
       DATABASE_URL: "postgresql://qaryati:local-only@localhost/qaryati",
-      JWT_SECRET: "x".repeat(32),
+      JWT_SECRET: randomBytes(32).toString("hex"),
       GEOCODER_USER_AGENT:
         "QaryatiIntegrationTest/1.0 (contact: geocoding@qaryati.invalid)",
     }),
@@ -448,7 +449,7 @@ describe("Nominatim integration boundary", () => {
     expect(() =>
       readSettings({
         DATABASE_URL: "postgresql://qaryati:local-only@localhost/qaryati",
-        JWT_SECRET: "x".repeat(32),
+        JWT_SECRET: randomBytes(32).toString("hex"),
         GEOCODER_USER_AGENT: userAgent,
       }),
     ).toThrow(/GEOCODER_USER_AGENT/);
@@ -457,7 +458,7 @@ describe("Nominatim integration boundary", () => {
   it("trims and accepts an application-identifying User-Agent with contact info", () => {
     const settings = readSettings({
       DATABASE_URL: "postgresql://qaryati:local-only@localhost/qaryati",
-      JWT_SECRET: "x".repeat(32),
+      JWT_SECRET: randomBytes(32).toString("hex"),
       GEOCODER_USER_AGENT:
         "  Qaryati/1.0 (contact: geocoding@qaryati.invalid)  ",
     });

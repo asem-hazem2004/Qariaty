@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { INestApplication } from "@nestjs/common";
 import { SwaggerModule } from "@nestjs/swagger";
 import request, { Response } from "supertest";
@@ -129,7 +130,7 @@ describe("registered route guard coverage", () => {
     const settings = readSettings({
       NODE_ENV: "test",
       DATABASE_URL: "postgres://localhost/qariaty_test",
-      JWT_SECRET: "route-coverage-test-secret-that-is-long-enough",
+      JWT_SECRET: randomBytes(32).toString("hex"),
       LOG_LEVEL: "silent",
     });
     app = await createApp(settings, false);
