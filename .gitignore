@@ -7,3 +7,5 @@ coverage/
 .local/
 *.log
 /requirements.pdf
+plan-files/
+what-to-do-file.md
