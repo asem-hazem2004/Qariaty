@@ -11,7 +11,7 @@ import { DataSource, EntityManager } from "typeorm";
 import { configureHttp } from "../../src/common/http";
 import { readSettings, SETTINGS, Settings } from "../../src/config/settings";
 import { DATABASE } from "../../src/database/database";
-import { Account, Role, Source } from "../../src/database/models";
+import { Account, AuditEvent, Role, Source } from "../../src/database/models";
 import { AccessGuard } from "../../src/modules/auth/access";
 import {
   AccountController,
@@ -25,6 +25,7 @@ import {
 } from "../../src/infrastructure/geocoding/nominatim";
 import { GeocodingModule } from "../../src/modules/geocoding/geocoding.module";
 import { childControllers } from "../../src/modules/villages/child.controller";
+import { AuditController } from "../../src/modules/villages/audit.controller";
 import { VillageSearchRepository } from "../../src/modules/villages/search.repository";
 import { TrackedStore } from "../../src/modules/villages/tracked-store";
 import { VillageController } from "../../src/modules/villages/village.controller";
@@ -49,10 +50,12 @@ export interface PermissionMatrixContext {
   app: INestApplication;
   accounts: Map<string, Account>;
   sources: Map<string, Source>;
+  auditEvents: AuditEvent[];
   settings: Settings;
   effects: Record<string, number>;
   close(): Promise<void>;
   snapshot(): string;
+  failNextAuditWrite(): void;
 }
 
 export async function createPermissionMatrixContext(
@@ -68,6 +71,8 @@ export async function createPermissionMatrixContext(
   });
   const accounts = new Map<string, Account>();
   const sources = new Map<string, Source>();
+  const auditEvents: AuditEvent[] = [];
+  let auditWriteFailure: Error | undefined;
   const effects: Record<string, number> = {};
   const mark = (key: string) => {
     effects[key] = (effects[key] ?? 0) + 1;
@@ -140,8 +145,36 @@ export async function createPermissionMatrixContext(
       return source;
     },
   };
-  const repositoryFor = (entity: unknown) =>
-    entity === Source ? sourceRepository : accountRepository;
+  const auditRepository = {
+    insert: async (input: Partial<AuditEvent> | Partial<AuditEvent>[]) => {
+      if (auditWriteFailure) {
+        const error = auditWriteFailure;
+        auditWriteFailure = undefined;
+        throw error;
+      }
+      const values = Array.isArray(input) ? input : [input];
+      for (const value of values) {
+        auditEvents.push(
+          Object.assign(new AuditEvent(), value, {
+            id: randomUUID(),
+            createdAt: new Date(),
+          }),
+        );
+      }
+      mark("audit:write");
+      return { identifiers: [] };
+    },
+    findAndCount: async ({ skip = 0, take = 20 } = {}) => {
+      mark("audit:global");
+      const values = auditEvents.filter((event) => event.villageId === null);
+      return [values.slice(skip, skip + take), values.length] as const;
+    },
+  };
+  const repositoryFor = (entity: unknown) => {
+    if (entity === Source) return sourceRepository;
+    if (entity === AuditEvent) return auditRepository;
+    return accountRepository;
+  };
   const manager = {
     getRepository: repositoryFor,
     query: jest.fn().mockResolvedValue(undefined),
@@ -150,7 +183,36 @@ export async function createPermissionMatrixContext(
     getRepository: repositoryFor,
     transaction: async <T>(
       callback: (transactionManager: EntityManager) => Promise<T>,
-    ) => callback(manager),
+    ) => {
+      const accountSnapshot = [...accounts].map(
+        ([key, account]) => [key, account, { ...account }] as const,
+      );
+      const sourceSnapshot = [...sources].map(
+        ([key, source]) => [key, source, { ...source }] as const,
+      );
+      const auditSnapshot = auditEvents.map((event) => ({ ...event }));
+      const effectsSnapshot = { ...effects };
+      try {
+        return await callback(manager);
+      } catch (error) {
+        accounts.clear();
+        for (const [key, account, copy] of accountSnapshot)
+          accounts.set(key, Object.assign(account, copy));
+        sources.clear();
+        for (const [key, source, copy] of sourceSnapshot)
+          sources.set(key, Object.assign(source, copy));
+        auditEvents.splice(
+          0,
+          auditEvents.length,
+          ...auditSnapshot.map((event) =>
+            Object.assign(new AuditEvent(), event),
+          ),
+        );
+        for (const key of Object.keys(effects)) delete effects[key];
+        Object.assign(effects, effectsSnapshot);
+        throw error;
+      }
+    },
   } as unknown as DataSource;
 
   const store = {
@@ -165,6 +227,16 @@ export async function createPermissionMatrixContext(
     audit: async () => {
       mark("village:audit");
       return { items: [], page: 1, limit: 20, total: 0 };
+    },
+    adminAudit: async ({ page = 1, limit = 20 } = {}) => {
+      mark("audit:global");
+      const items = auditEvents.filter((event) => event.villageId === null);
+      return {
+        items: items.slice((page - 1) * limit, page * limit),
+        page,
+        limit,
+        total: items.length,
+      };
     },
     create: async (resource: { name: string }, actorId: string) => {
       mark(`${resource.name}:create`);
@@ -222,6 +294,7 @@ export async function createPermissionMatrixContext(
       LoginController,
       AccountController,
       VillageController,
+      AuditController,
       ...childControllers,
     ],
     providers: [
@@ -249,12 +322,32 @@ export async function createPermissionMatrixContext(
       sources: [...sources.values()]
         .map(({ id, title, citation }) => ({ id, title, citation }))
         .sort((a, b) => a.id.localeCompare(b.id)),
+      auditEvents: auditEvents.map(
+        ({
+          villageId,
+          actorId,
+          entityId,
+          resource,
+          action,
+          before,
+          after,
+        }) => ({
+          villageId,
+          actorId,
+          entityId,
+          resource,
+          action,
+          before,
+          after,
+        }),
+      ),
     });
 
   return {
     app,
     accounts,
     sources,
+    auditEvents,
     settings,
     effects,
     close: async () => {
@@ -263,6 +356,9 @@ export async function createPermissionMatrixContext(
       await app.close();
     },
     snapshot,
+    failNextAuditWrite: () => {
+      auditWriteFailure = new Error("Injected audit write failure");
+    },
   };
 }
 

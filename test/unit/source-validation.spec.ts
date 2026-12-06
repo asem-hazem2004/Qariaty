@@ -1,6 +1,7 @@
 import { plainToInstance } from "class-transformer";
 import { validate } from "class-validator";
 import { DataSource } from "typeorm";
+import { AuditEvent } from "../../src/database/models";
 import {
   SourceInput,
   SourceService,
@@ -17,12 +18,21 @@ async function errors(value: Record<string, unknown>) {
 
 describe("source metadata validation", () => {
   it("accepts a source with optional metadata and persists it", async () => {
+    const auditRepository = { insert: jest.fn().mockResolvedValue(undefined) };
     const repository = {
       create: jest.fn((input: object) => input),
       save: jest.fn(async (source: object) => source),
     };
+    const manager = {
+      getRepository: jest.fn((entity: unknown) =>
+        entity === AuditEvent ? auditRepository : repository,
+      ),
+    };
     const service = new SourceService({
-      getRepository: jest.fn(() => repository),
+      transaction: jest.fn(
+        async (operation: (value: typeof manager) => Promise<unknown>) =>
+          operation(manager),
+      ),
     } as unknown as DataSource);
     const input = plainToInstance(SourceInput, {
       ...validSource,
@@ -35,13 +45,24 @@ describe("source metadata validation", () => {
     });
 
     expect(await validate(input)).toHaveLength(0);
-    await service.create(input);
+    await service.create("00000000-0000-4000-8000-000000000001", input);
     expect(repository.save).toHaveBeenCalledWith(
       expect.objectContaining({
         sourceType: "WEBSITE",
         publisher: "Local archive",
         publicationDate: "2020-01-01",
         accessDate: "2025-01-01",
+      }),
+    );
+    expect(auditRepository.insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        villageId: null,
+        resource: "source",
+        action: "CREATE",
+        before: null,
+        after: expect.objectContaining({
+          sourceType: "WEBSITE",
+        }),
       }),
     );
   });

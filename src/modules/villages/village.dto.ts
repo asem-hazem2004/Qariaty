@@ -398,7 +398,7 @@ export class NearbyView extends IntersectionType(
 
 export class AuditView {
   @ApiProperty(uuid) id!: string;
-  @ApiProperty(uuid) villageId!: string;
+  @ApiProperty({ ...uuid, nullable: true }) villageId!: string | null;
   @ApiProperty(uuid) actorId!: string;
   @ApiProperty(uuid) entityId!: string;
   @ApiProperty({ example: "population" }) resource!: string;

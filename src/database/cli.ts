@@ -4,7 +4,7 @@ import { readSettings } from "../config/settings";
 import { writeLog } from "../common/logging";
 import { hashPassword } from "../modules/auth/credentials";
 import { createDatabase } from "./database";
-import { Account, Role } from "./models";
+import { Account, AuditEvent, Role } from "./models";
 
 async function main() {
   const command = process.argv[2];
@@ -39,11 +39,23 @@ async function main() {
       const accounts = manager.getRepository(Account);
       if (await accounts.existsBy({ role: Role.ADMIN, active: true }))
         throw new Error("An active administrator already exists");
-      await accounts.insert({
-        email,
-        passwordHash,
-        role: Role.ADMIN,
-        active: true,
+      const account = await accounts.save(
+        accounts.create({
+          email,
+          passwordHash,
+          role: Role.ADMIN,
+          active: true,
+        }),
+      );
+      await manager.getRepository(AuditEvent).insert({
+        villageId: null,
+        actorId: account.id,
+        entityId: account.id,
+        resource: "account",
+        action: "CREATE",
+        reason: "Initial administrator bootstrap",
+        before: null,
+        after: { id: account.id, role: account.role, active: account.active },
       });
     });
     writeLog("info", { event: "database.bootstrap_admin.created" });

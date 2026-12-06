@@ -27,6 +27,7 @@ import { AuthService } from "./modules/auth/auth.service";
 import { GeocodingModule } from "./modules/geocoding/geocoding.module";
 import { SourceModule } from "./modules/sources/source.module";
 import { childControllers } from "./modules/villages/child.controller";
+import { AuditController } from "./modules/villages/audit.controller";
 import { VillageSearchRepository } from "./modules/villages/search.repository";
 import { TrackedStore } from "./modules/villages/tracked-store";
 import { VillageController } from "./modules/villages/village.controller";
@@ -88,7 +89,7 @@ class RuntimeModule {
 class AuthModule {}
 
 @Module({
-  controllers: [VillageController, ...childControllers],
+  controllers: [VillageController, AuditController, ...childControllers],
   providers: [VillageSearchRepository, TrackedStore],
 })
 class VillageModule {}
