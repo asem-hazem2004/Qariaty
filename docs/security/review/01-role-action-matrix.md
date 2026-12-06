@@ -11,6 +11,7 @@ The application defines its roles in `src/database/models.ts`. `AccessGuard` in 
 | Read own account and ordinary village/source resources                   | ALLOW | ALLOW  | ALLOW    | ALLOW  | `auth.controller.ts`, `village.controller.ts`, `child.controller.ts`, `source.module.ts`; global `AccessGuard` |
 | Create or edit villages, child records, or sources; use geocoding lookup | ALLOW | ALLOW  | DENY     | DENY   | `writers` in `auth/access.ts`; route decorators in village, child, source, and geocoding controllers           |
 | Review/reject content or read village audit history                      | ALLOW | DENY   | ALLOW    | DENY   | `reviewers` in `auth/access.ts`; route decorators in village and child controllers                             |
+| Read global account and citation audit history                           | ALLOW | DENY   | DENY     | DENY   | `@Roles(Role.ADMIN)` on `AuditController`                                                                      |
 | Archive villages or child records; manage accounts and roles             | ALLOW | DENY   | DENY     | DENY   | `@Roles(Role.ADMIN)` in village, child, and auth controllers                                                   |
 
 The requested roles Admin, Editor, Verifier, and Viewer match the implemented `Role` enum values (`ADMIN`, `EDITOR`, `VERIFIER`, `VIEWER`). No role discrepancies were found.
