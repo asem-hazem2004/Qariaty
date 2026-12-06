@@ -1,7 +1,8 @@
 import { INestApplication } from "@nestjs/common";
+import { SwaggerModule } from "@nestjs/swagger";
 import request, { Response } from "supertest";
 import { DataSource } from "typeorm";
-import { createApp } from "../../src/application";
+import { createApp, openApi } from "../../src/application";
 import { readSettings } from "../../src/config/settings";
 import { DATABASE } from "../../src/database/database";
 
@@ -32,6 +33,14 @@ const publicRouteAllowlist = new Map([
       expectedStatus: 400,
       reason:
         "Credential submission must be public; malformed credentials still receive validation errors.",
+    },
+  ],
+  [
+    "GET /api/v1/openapi.json",
+    {
+      expectedStatus: 200,
+      reason:
+        "The API schema is intentionally published for client integration and contains no credentials.",
     },
   ],
 ]);
@@ -124,6 +133,11 @@ describe("registered route guard coverage", () => {
       LOG_LEVEL: "silent",
     });
     app = await createApp(settings, false);
+    SwaggerModule.setup("api/v1/docs", app, () => openApi(app), {
+      ui: false,
+      raw: ["json"],
+      jsonDocumentUrl: "api/v1/openapi.json",
+    });
     jest
       .spyOn(app.get<DataSource>(DATABASE), "query")
       .mockRejectedValue(new Error("test database unavailable"));
@@ -137,7 +151,7 @@ describe("registered route guard coverage", () => {
   it("requires every registered route to reject anonymous access or be allowlisted", async () => {
     const routes = registeredRoutes(app);
     const routeKeys = routes.map(({ method, path }) => `${method} ${path}`);
-    expect(routes).toHaveLength(41);
+    expect(routes).toHaveLength(42);
 
     for (const [publicRoute, details] of publicRouteAllowlist) {
       expect(routeKeys).toContain(publicRoute);
@@ -152,6 +166,8 @@ describe("registered route guard coverage", () => {
       if (publicRoute) {
         expect(response.status).toBe(publicRoute.expectedStatus);
         expect(response.status).not.toBe(401);
+        if (key === "GET /api/v1/openapi.json")
+          expect(response.body).toHaveProperty("openapi");
         continue;
       }
 
