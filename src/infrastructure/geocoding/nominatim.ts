@@ -45,6 +45,8 @@ const resultSchema = z
   )
   .max(10);
 const retryStatuses = new Set([408, 500, 502, 503, 504]);
+const httpDatePattern =
+  /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT$/;
 
 export class Nominatim implements Geocoder {
   private readonly logger: Pick<Logger, "warn">;
@@ -223,10 +225,16 @@ export class Nominatim implements Geocoder {
 
   private applyCooldown(header: string | null): void {
     const now = this.now();
-    const seconds = header && /^\d+$/.test(header) ? Number(header) : NaN;
-    const retryAt = Number.isFinite(seconds)
-      ? now + seconds * 1000
-      : Date.parse(header ?? "");
+    const value = header?.trim();
+    let retryAt = NaN;
+    if (value && /^\d+$/.test(value)) {
+      retryAt = now + Number(value) * 1000;
+    } else if (value && httpDatePattern.test(value)) {
+      const parsed = Date.parse(value);
+      if (Number.isFinite(parsed) && new Date(parsed).toUTCString() === value) {
+        retryAt = parsed;
+      }
+    }
     this.nextRequest = Math.max(
       this.nextRequest,
       Number.isFinite(retryAt) ? retryAt : now + 60000,

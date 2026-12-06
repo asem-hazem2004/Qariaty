@@ -18,7 +18,8 @@ function makeSettings(overrides: Partial<Settings> = {}): Settings {
     ...readSettings({
       DATABASE_URL: "postgresql://qaryati:local-only@localhost/qaryati",
       JWT_SECRET: "x".repeat(32),
-      GEOCODER_USER_AGENT: "QaryatiIntegrationTest/1.0",
+      GEOCODER_USER_AGENT:
+        "QaryatiIntegrationTest/1.0 (contact: geocoding@qaryati.invalid)",
     }),
     ...overrides,
   };
@@ -41,12 +42,14 @@ function harness(
 ) {
   let now = startTime;
   const waits: number[] = [];
+  const requestTimes: number[] = [];
   const logger = { warn: jest.fn() };
   const request = jest.fn(
     async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
       if (!(input instanceof URL) || !init?.signal) {
         throw new Error("Nominatim request options were not configured");
       }
+      requestTimes.push(now);
       const next = responses.shift();
       if (!(next instanceof Response)) {
         if (next) throw next;
@@ -70,6 +73,7 @@ function harness(
     geocoder,
     logger,
     request,
+    requestTimes,
     waits,
     now: () => now,
     advance: (ms: number) => {
@@ -79,6 +83,26 @@ function harness(
 }
 
 describe("Nominatim integration boundary", () => {
+  it("retries DNS resolution failures without exposing provider details", async () => {
+    const dnsCause = Object.assign(
+      new Error("getaddrinfo ENOTFOUND nominatim.openstreetmap.org"),
+      { code: "ENOTFOUND" },
+    );
+    const dnsFailure = Object.assign(new TypeError("fetch failed"), {
+      cause: dnsCause,
+    });
+    const client = harness([dnsFailure, response(validRows)]);
+
+    await expect(client.geocoder.lookup("Jifna")).resolves.toMatchObject({
+      available: true,
+    });
+    expect(client.request).toHaveBeenCalledTimes(2);
+    expect(client.waits).toEqual([1200]);
+    expect(client.logger.warn).toHaveBeenCalledWith(
+      "Nominatim network failure; retry 1/2",
+    );
+  });
+
   it("sends the configured User-Agent, timeout signal and expected search parameters", async () => {
     const client = harness([response(validRows)]);
     const result = await client.geocoder.lookup("Jifna");
@@ -90,11 +114,36 @@ describe("Nominatim integration boundary", () => {
     expect((url as URL).searchParams.get("format")).toBe("jsonv2");
     expect((url as URL).searchParams.get("limit")).toBe("5");
     expect(options?.headers).toEqual(
-      expect.objectContaining({ "User-Agent": "QaryatiIntegrationTest/1.0" }),
+      expect.objectContaining({
+        "User-Agent":
+          "QaryatiIntegrationTest/1.0 (contact: geocoding@qaryati.invalid)",
+      }),
     );
     expect(options?.signal).toBeInstanceOf(AbortSignal);
     expect(options?.redirect).toBe("error");
   });
+
+  it.each([
+    ["missing", undefined],
+    ["malformed", "retry later"],
+    ["invalid", "-5"],
+  ])(
+    "uses the default cooldown for a %s Retry-After header",
+    async (_kind, retryAfter) => {
+      const headers: Record<string, string> = {};
+      if (retryAfter !== undefined) headers["retry-after"] = retryAfter;
+      const client = harness([response({}, 429, headers), response(validRows)]);
+
+      expect((await client.geocoder.lookup("Jifna")).reason).toBe(
+        "rate_limited",
+      );
+      client.advance(59999);
+      expect((await client.geocoder.lookup("Birzeit")).reason).toBe("busy");
+      client.advance(1);
+      expect((await client.geocoder.lookup("Birzeit")).available).toBe(true);
+      expect(client.request).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it("returns an empty successful result and caches it", async () => {
     const client = harness([response([])]);
@@ -206,13 +255,46 @@ describe("Nominatim integration boundary", () => {
     );
   });
 
-  it("does not retry permanent HTTP errors", async () => {
-    const client = harness([response({ message: "bad query" }, 400)]);
+  it("does not cache failed HTTP requests", async () => {
+    const client = harness([
+      response({ message: "bad query" }, 400),
+      response(validRows),
+    ]);
 
     const result = await client.geocoder.lookup("Jifna");
     expect(result.reason).toBe("provider_unavailable");
     expect(client.request).toHaveBeenCalledTimes(1);
     expect(client.waits).toHaveLength(0);
+
+    client.advance(1100);
+    await expect(client.geocoder.lookup("Jifna")).resolves.toMatchObject({
+      available: true,
+    });
+    expect(client.request).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries explicit HTTP 500 responses", async () => {
+    const client = harness([response({}, 500), response(validRows)]);
+
+    await expect(client.geocoder.lookup("Jifna")).resolves.toMatchObject({
+      available: true,
+    });
+    expect(client.request).toHaveBeenCalledTimes(2);
+    expect(client.waits).toEqual([1200]);
+  });
+
+  it("keeps retry requests at least the configured minimum interval apart", async () => {
+    const client = harness([response({}, 500), response(validRows)], {
+      GEOCODER_INTERVAL_MS: 2500,
+      GEOCODER_RETRY_BASE_MS: 100,
+    });
+
+    await expect(client.geocoder.lookup("Jifna")).resolves.toMatchObject({
+      available: true,
+    });
+
+    expect(client.waits).toEqual([2500]);
+    expect(client.requestTimes).toEqual([startTime, startTime + 2500]);
   });
 
   it("uses exponential backoff for retryable server failures", async () => {
@@ -355,5 +437,33 @@ describe("Nominatim integration boundary", () => {
     const result: GeocodeResult = await client.geocoder.lookup("Jifna");
     expect(result.reason).toBe("disabled");
     expect(client.request).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "Qaryati/1.0",
+    "Qaryati/1.0 (contact: not-a-contact)",
+    "Qaryati/1.0 (contact: geocoding@example)",
+    "Qaryati/1.0 (contact: geocoding@qaryati.invalid)\nInjected-Agent",
+  ])("rejects a non-identifying User-Agent: %s", (userAgent) => {
+    expect(() =>
+      readSettings({
+        DATABASE_URL: "postgresql://qaryati:local-only@localhost/qaryati",
+        JWT_SECRET: "x".repeat(32),
+        GEOCODER_USER_AGENT: userAgent,
+      }),
+    ).toThrow(/GEOCODER_USER_AGENT/);
+  });
+
+  it("trims and accepts an application-identifying User-Agent with contact info", () => {
+    const settings = readSettings({
+      DATABASE_URL: "postgresql://qaryati:local-only@localhost/qaryati",
+      JWT_SECRET: "x".repeat(32),
+      GEOCODER_USER_AGENT:
+        "  Qaryati/1.0 (contact: geocoding@qaryati.invalid)  ",
+    });
+
+    expect(settings.GEOCODER_USER_AGENT).toBe(
+      "Qaryati/1.0 (contact: geocoding@qaryati.invalid)",
+    );
   });
 });

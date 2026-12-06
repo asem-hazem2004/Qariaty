@@ -5,6 +5,9 @@ import { z } from "zod";
 const int = (fallback: number, min: number, max: number) =>
   z.coerce.number().int().min(min).max(max).default(fallback);
 
+const userAgentPattern =
+  /^[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._+-]*)?\s+\([^)]*(?:[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|https:\/\/[^\s)]+)[^)]*\)$/i;
+
 const schema = z.object({
   NODE_ENV: z
     .enum(["development", "test", "production"])
@@ -44,8 +47,17 @@ const schema = z.object({
     .regex(/^https?:\/\//)
     .default("https://nominatim.openstreetmap.org/search"),
   GEOCODER_USER_AGENT: z.preprocess(
-    (value) => (value === "" ? undefined : value),
-    z.string().min(5).optional(),
+    (value) =>
+      typeof value === "string" && value.trim() === "" ? undefined : value,
+    z
+      .string()
+      .trim()
+      .min(1)
+      .refine(
+        (value) => !/[\r\n]/.test(value) && userAgentPattern.test(value),
+        "must identify the application and include a contact email or HTTPS contact URL",
+      )
+      .optional(),
   ),
   GEOCODER_TIMEOUT_MS: int(1800, 100, 10000),
   GEOCODER_INTERVAL_MS: int(1100, 1000, 60000),
