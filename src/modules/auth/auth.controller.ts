@@ -72,16 +72,16 @@ export class AccountController {
   @Get()
   @Operation("List accounts by email", "ADMIN")
   @ApiPage(AccountView)
-  list(@Query() query: PageQuery) {
-    return this.auth.list(query);
+  list(@Actor() actor: AccountView, @Query() query: PageQuery) {
+    return this.auth.list(actor.id, query);
   }
 
   @Post()
   @Operation("Create an account", "ADMIN")
   @ApiCreatedResponse({ type: AccountView })
   @ApiErrors(409)
-  create(@Body() input: CreateAccountDto) {
-    return this.auth.create(input);
+  create(@Actor() actor: AccountView, @Body() input: CreateAccountDto) {
+    return this.auth.create(actor.id, input);
   }
 
   @Patch(":id")
