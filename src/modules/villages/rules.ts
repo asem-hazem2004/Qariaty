@@ -1,11 +1,13 @@
 import { BadRequestException, ConflictException } from "@nestjs/common";
+import { PopulationInput, VillageInput } from "./village.dto";
 import {
-  EntryInput,
-  NearbyInput,
-  PopulationInput,
-  VillageInput,
-} from "./village.dto";
-import { entryKinds, PlaceKind, Status, Tracked } from "../../database/models";
+  entryKinds,
+  KnowledgeEntry,
+  NearbyPlace,
+  PlaceKind,
+  Status,
+  Tracked,
+} from "../../database/models";
 
 export function checkCoordinates(
   value: Pick<VillageInput, "latitude" | "longitude">,
@@ -36,7 +38,9 @@ export function checkPopulation(
   }
 }
 
-export function checkEntry(value: EntryInput): void {
+export function checkEntry(
+  value: Pick<KnowledgeEntry, "category" | "kind" | "eventDate">,
+): void {
   const allowed: readonly string[] = entryKinds[value.category];
   if (!allowed.includes(value.kind))
     throw new BadRequestException("Kind does not belong to the category");
@@ -47,7 +51,10 @@ export function checkEntry(value: EntryInput): void {
   }
 }
 
-export function checkNearby(villageId: string, value: NearbyInput): void {
+export function checkNearby(
+  villageId: string,
+  value: Pick<NearbyPlace, "targetVillageId" | "kind">,
+): void {
   if (
     value.targetVillageId &&
     (value.kind !== PlaceKind.VILLAGE ||

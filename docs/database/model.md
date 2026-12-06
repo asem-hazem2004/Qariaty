@@ -3,6 +3,11 @@
 ```mermaid
 erDiagram
   ACCOUNT ||--o{ AUDIT_EVENT : acts
+  ACCOUNT o|--o{ VILLAGE : reviews
+  ACCOUNT o|--o{ VILLAGE_NAME : reviews
+  ACCOUNT o|--o{ POPULATION : reviews
+  ACCOUNT o|--o{ KNOWLEDGE_ENTRY : reviews
+  ACCOUNT o|--o{ NEARBY_PLACE : reviews
   VILLAGE ||--o{ VILLAGE_NAME : has
   VILLAGE ||--o{ POPULATION : has
   VILLAGE ||--o{ KNOWLEDGE_ENTRY : has
@@ -52,6 +57,9 @@ erDiagram
     uuid source_id FK
     text status
     int version
+    uuid reviewed_by FK
+    timestamptz reviewed_at
+    text rejection_reason
     timestamptz created_at
     timestamptz updated_at
     timestamptz archived_at
@@ -65,6 +73,12 @@ erDiagram
     text language
     text status
     int version
+    uuid reviewed_by FK
+    timestamptz reviewed_at
+    text rejection_reason
+    uuid reviewed_by FK
+    timestamptz reviewed_at
+    text rejection_reason
     timestamptz created_at
     timestamptz updated_at
     timestamptz archived_at
@@ -78,6 +92,9 @@ erDiagram
     date reference_date
     text status
     int version
+    uuid reviewed_by FK
+    timestamptz reviewed_at
+    text rejection_reason
     timestamptz created_at
     timestamptz updated_at
     timestamptz archived_at
@@ -93,6 +110,9 @@ erDiagram
     date event_date
     text status
     int version
+    uuid reviewed_by FK
+    timestamptz reviewed_at
+    text rejection_reason
     timestamptz created_at
     timestamptz updated_at
     timestamptz archived_at
@@ -108,6 +128,9 @@ erDiagram
     float distance_km
     text status
     int version
+    uuid reviewed_by FK
+    timestamptz reviewed_at
+    text rejection_reason
     timestamptz created_at
     timestamptz updated_at
     timestamptz archived_at
@@ -119,6 +142,7 @@ erDiagram
     uuid entity_id
     text resource
     text action
+    text reason
     jsonb before
     jsonb after
     timestamptz created_at
@@ -129,8 +153,8 @@ The village slug is a stable identifier and stays reserved after archival. Optio
 
 A different source can report a different population for the same year. Each source has at most one active claim per village and year. There can be at most one active verified population per village and year. A reviewer can reject the prior verified claim before verifying a replacement. Population claims and historical, heritage, landmark, village overview and name-origin information must cite an existing source. Audit snapshots retain the previous claim on updates. Dates, when provided, agree with the record year.
 
-The provenance constraints are not validated against legacy rows during migration, so existing records are preserved without being silently rewritten. New or updated records must meet the provenance rules.
+The provenance and review-metadata constraints are not validated against legacy rows during migration, so existing records are preserved without fabricated backfills. New or updated records must meet the provenance rules. Common placeholder source values and reserved example domains are rejected, but the API cannot independently prove that a user-supplied citation is genuine.
 
 Current names and one overview live on the village. Historical claims and names have independent provenance and review. A categorized knowledge entry shares the same lifecycle across events, cultural heritage, landmarks, economy and facilities. Nearby places can point to an existing village or identify an external locality by name.
 
-A village row lock serializes mutations for one village, including child edits and archival. Version checks prevent stale updates. The data change and audit append commit together. Parent archival suppresses child reads and mutations while preserving audits. New records are pending; authorized reviewers can verify or reject pending records, and can reject a verified record when correcting it. Rejected records must be edited (which records the prior state in audit history and returns the item to pending) before a new verification. Verification rechecks record rules and source existence. Ordinary edits return a previously reviewed item to pending.
+A village row lock serializes mutations for one village, including child edits and archival. Version checks prevent stale updates. The data change and audit append commit together. Audit rows are append-only and capture actor, timestamp, required reason and before/after snapshots. Record submissions, edits, reviews and archival require a reason. New records are pending; authorized reviewers can verify or reject pending records, and can reject a verified record when correcting it. Rejections require a reason and record reviewer identity and time. Rejected records must be edited with a reason (which preserves the rejection in audit history and returns the item to pending) before a new verification. Verification rechecks record rules and source existence. Ordinary edits return a previously reviewed item to pending.

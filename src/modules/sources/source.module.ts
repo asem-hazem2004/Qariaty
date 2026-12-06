@@ -40,6 +40,25 @@ import { DATABASE } from "../../database/database";
 import { Source, SourceType } from "../../database/models";
 import { Roles, writers } from "../auth/access";
 
+const placeholderSourceText = new Set([
+  "test",
+  "testing",
+  "example",
+  "sample",
+  "placeholder",
+  "todo",
+  "tbd",
+  "n/a",
+  "na",
+  "none",
+  "unknown",
+  "source",
+  "citation",
+  "title here",
+  "citation here",
+  "lorem ipsum",
+]);
+
 @ValidatorConstraint({ name: "sourceDateOrder", async: false })
 class SourceDateOrder implements ValidatorConstraintInterface {
   validate(accessDate: string | null | undefined, args: ValidationArguments) {
@@ -52,11 +71,63 @@ class SourceDateOrder implements ValidatorConstraintInterface {
   }
 }
 
+@ValidatorConstraint({ name: "nonPlaceholderSourceText", async: false })
+class NonPlaceholderSourceText implements ValidatorConstraintInterface {
+  validate(value: unknown) {
+    if (typeof value !== "string") return false;
+    const normalized = value.trim().toLowerCase().replace(/\s+/g, " ");
+    return (
+      !placeholderSourceText.has(normalized) &&
+      !/^(?:test|example|sample|placeholder)\s+(?:source|citation|title|reference)$/.test(
+        normalized,
+      )
+    );
+  }
+
+  defaultMessage() {
+    return "must contain source details, not placeholder text";
+  }
+}
+
+@ValidatorConstraint({ name: "nonPlaceholderSourceUrl", async: false })
+class NonPlaceholderSourceUrl implements ValidatorConstraintInterface {
+  validate(value: unknown) {
+    if (value === undefined || value === null) return true;
+    if (typeof value !== "string") return false;
+    try {
+      const hostname = new URL(value).hostname.toLowerCase();
+      return (
+        ![
+          "example.com",
+          "example.net",
+          "example.org",
+          "test.com",
+          "localhost",
+          "invalid",
+        ].some(
+          (reserved) =>
+            hostname === reserved || hostname.endsWith(`.${reserved}`),
+        ) &&
+        ![".example", ".test", ".invalid", ".localhost"].some((suffix) =>
+          hostname.endsWith(suffix),
+        )
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  defaultMessage() {
+    return "must not use a reserved placeholder domain";
+  }
+}
+
 export class SourceInput {
   @ApiProperty({ example: "Archive catalogue", maxLength: 200 })
   @Trim()
   @IsString()
   @Length(1, 200)
+  @Validate(NonPlaceholderSourceText)
   title!: string;
 
   @ApiProperty({
@@ -66,6 +137,7 @@ export class SourceInput {
   @Trim()
   @IsString()
   @Length(1, 2000)
+  @Validate(NonPlaceholderSourceText)
   citation!: string;
 
   @ApiPropertyOptional({ enum: SourceType, default: SourceType.OTHER })
@@ -99,6 +171,7 @@ export class SourceInput {
     require_protocol: true,
     disallow_auth: true,
   })
+  @Validate(NonPlaceholderSourceUrl)
   url?: string | null;
 
   @ApiPropertyOptional({ type: String, maxLength: 35, nullable: true })

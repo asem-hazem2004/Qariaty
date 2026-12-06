@@ -110,6 +110,12 @@ export abstract class Tracked {
   @PrimaryGeneratedColumn("uuid") id!: string;
   @Column("text", { default: Status.PENDING }) status!: Status;
   @Column("integer", { default: 1 }) version!: number;
+  @Column("uuid", { name: "reviewed_by", nullable: true })
+  reviewedBy!: string | null;
+  @Column("timestamptz", { name: "reviewed_at", nullable: true })
+  reviewedAt!: Date | null;
+  @Column("text", { name: "rejection_reason", nullable: true })
+  rejectionReason!: string | null;
   @CreateDateColumn({ name: "created_at", type: "timestamptz" })
   createdAt!: Date;
   @UpdateDateColumn({ name: "updated_at", type: "timestamptz" })
@@ -193,6 +199,7 @@ export class AuditEvent {
   @Column("uuid", { name: "entity_id" }) entityId!: string;
   @Column("text") resource!: string;
   @Column("text") action!: AuditAction;
+  @Column("text", { nullable: true }) reason!: string | null;
   @Column("jsonb", { nullable: true }) before!: object | null;
   @Column("jsonb") after!: object;
   @CreateDateColumn({ name: "created_at", type: "timestamptz" })

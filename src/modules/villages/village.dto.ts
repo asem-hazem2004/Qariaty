@@ -90,7 +90,18 @@ export class EntryQuery extends PageQuery {
   status?: Status;
 }
 
-export class VillageInput {
+export class SubmissionInput {
+  @ApiProperty({
+    maxLength: 1000,
+    example: "Adding a claim from a documented archive source",
+  })
+  @Trim()
+  @IsString()
+  @Length(1, 1000)
+  reason!: string;
+}
+
+export class VillageInput extends SubmissionInput {
   @ApiProperty({
     example: "jifna",
     maxLength: 100,
@@ -188,20 +199,31 @@ export class VersionInput {
   version!: number;
 }
 
+export class ChangeInput extends VersionInput {
+  @ApiProperty({
+    maxLength: 1000,
+    example: "Correcting a cited population claim",
+  })
+  @Trim()
+  @IsString()
+  @Length(1, 1000)
+  reason!: string;
+}
+
 export class VillageUpdate extends IntersectionType(
-  PartialType(OmitType(VillageInput, ["slug"] as const), {
+  PartialType(OmitType(VillageInput, ["slug", "reason"] as const), {
     skipNullProperties: false,
   }),
-  VersionInput,
+  ChangeInput,
 ) {}
 
-export class ReviewInput extends VersionInput {
+export class ReviewInput extends ChangeInput {
   @ApiProperty({ enum: [Status.VERIFIED, Status.REJECTED] })
   @IsIn([Status.VERIFIED, Status.REJECTED])
   status!: Status.VERIFIED | Status.REJECTED;
 }
 
-class CitationInput {
+class CitationInput extends SubmissionInput {
   @ApiPropertyOptional({ ...uuid, nullable: true })
   @IsOptional()
   @IsUUID()
@@ -223,7 +245,7 @@ export class NameInput extends CitationInput {
   language?: string | null;
 }
 
-export class PopulationInput {
+export class PopulationInput extends SubmissionInput {
   @ApiProperty(uuid) @IsUUID() sourceId!: string;
   @ApiProperty({
     type: "integer",
@@ -307,29 +329,42 @@ export class NearbyInput extends CitationInput {
 }
 
 export class NameUpdate extends IntersectionType(
-  PartialType(NameInput, { skipNullProperties: false }),
-  VersionInput,
+  PartialType(OmitType(NameInput, ["reason"] as const), {
+    skipNullProperties: false,
+  }),
+  ChangeInput,
 ) {}
 
 export class PopulationUpdate extends IntersectionType(
-  PartialType(PopulationInput, { skipNullProperties: false }),
-  VersionInput,
+  PartialType(OmitType(PopulationInput, ["reason"] as const), {
+    skipNullProperties: false,
+  }),
+  ChangeInput,
 ) {}
 
 export class EntryUpdate extends IntersectionType(
-  PartialType(EntryInput, { skipNullProperties: false }),
-  VersionInput,
+  PartialType(OmitType(EntryInput, ["reason"] as const), {
+    skipNullProperties: false,
+  }),
+  ChangeInput,
 ) {}
 
 export class NearbyUpdate extends IntersectionType(
-  PartialType(NearbyInput, { skipNullProperties: false }),
-  VersionInput,
+  PartialType(OmitType(NearbyInput, ["reason"] as const), {
+    skipNullProperties: false,
+  }),
+  ChangeInput,
 ) {}
 
 class TrackingView {
   @ApiProperty(uuid) id!: string;
   @ApiProperty({ enum: Status }) status!: Status;
   @ApiProperty({ type: "integer", example: 1 }) version!: number;
+  @ApiProperty({ ...uuid, nullable: true }) reviewedBy!: string | null;
+  @ApiProperty({ type: String, format: "date-time", nullable: true })
+  reviewedAt!: Date | null;
+  @ApiPropertyOptional({ type: String, nullable: true })
+  rejectionReason!: string | null;
   @ApiProperty() createdAt!: Date;
   @ApiProperty() updatedAt!: Date;
   @ApiProperty({ type: String, format: "date-time", nullable: true })
@@ -340,18 +375,24 @@ class ChildTrackingView extends TrackingView {
   @ApiProperty(uuid) villageId!: string;
 }
 
-export class VillageView extends IntersectionType(VillageInput, TrackingView) {}
-export class NameView extends IntersectionType(NameInput, ChildTrackingView) {}
+export class VillageView extends IntersectionType(
+  OmitType(VillageInput, ["reason"] as const),
+  TrackingView,
+) {}
+export class NameView extends IntersectionType(
+  OmitType(NameInput, ["reason"] as const),
+  ChildTrackingView,
+) {}
 export class PopulationView extends IntersectionType(
-  PopulationInput,
+  OmitType(PopulationInput, ["reason"] as const),
   ChildTrackingView,
 ) {}
 export class EntryView extends IntersectionType(
-  EntryInput,
+  OmitType(EntryInput, ["reason"] as const),
   ChildTrackingView,
 ) {}
 export class NearbyView extends IntersectionType(
-  NearbyInput,
+  OmitType(NearbyInput, ["reason"] as const),
   ChildTrackingView,
 ) {}
 
@@ -363,6 +404,8 @@ export class AuditView {
   @ApiProperty({ example: "population" }) resource!: string;
   @ApiProperty({ enum: ["CREATE", "UPDATE", "VERIFY", "REJECT", "ARCHIVE"] })
   action!: string;
+  @ApiPropertyOptional({ type: String, nullable: true, maxLength: 1000 })
+  reason!: string | null;
   @ApiProperty({ type: "object", additionalProperties: true, nullable: true })
   before!: object | null;
   @ApiProperty({ type: "object", additionalProperties: true }) after!: object;

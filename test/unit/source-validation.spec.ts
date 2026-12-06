@@ -28,7 +28,7 @@ describe("source metadata validation", () => {
       ...validSource,
       sourceType: "WEBSITE",
       publisher: "Local archive",
-      url: "https://example.org/catalogue",
+      url: "https://www.loc.gov/catalogue",
       language: "ar",
       publicationDate: "2020-01-01",
       accessDate: "2025-01-01",
@@ -65,6 +65,23 @@ describe("source metadata validation", () => {
     expect(result.map((error) => error.property)).toEqual(
       expect.arrayContaining(["url", "publicationDate"]),
     );
+  });
+
+  it("rejects common placeholder titles, references and reserved domains", async () => {
+    const invalidText = await errors({
+      title: "Test",
+      citation: "TODO",
+    });
+    const invalidUrl = await errors({
+      ...validSource,
+      sourceType: "WEBSITE",
+      url: "https://example.org/catalogue",
+    });
+
+    expect(invalidText.map((error) => error.property)).toEqual(
+      expect.arrayContaining(["title", "citation"]),
+    );
+    expect(invalidUrl.some((error) => error.property === "url")).toBe(true);
   });
 
   it("rejects access dates earlier than publication dates", async () => {

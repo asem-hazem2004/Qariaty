@@ -27,15 +27,15 @@ import { VillageSearchRepository } from "./search.repository";
 import { TrackedStore, villages } from "./tracked-store";
 import {
   AuditView,
+  ChangeInput,
   ReviewInput,
-  VersionInput,
   VillageInput,
   VillageQuery,
   VillageUpdate,
   VillageView,
 } from "./village.dto";
 
-export class ArchiveQuery extends VersionInput {
+export class ArchiveQuery extends ChangeInput {
   @Transform(({ value }) =>
     typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value,
   )
@@ -72,8 +72,11 @@ export class VillageController {
   @Operation("Create a pending village", "ADMIN or EDITOR")
   @ApiCreatedResponse({ type: VillageView })
   @ApiErrors(403, 409)
-  create(@Actor() actor: AccountView, @Body() input: VillageInput) {
-    return this.store.create(villages, actor.id, input);
+  create(
+    @Actor() actor: AccountView,
+    @Body() { reason, ...fields }: VillageInput,
+  ) {
+    return this.store.create(villages, actor.id, fields, reason);
   }
 
   @Patch(":villageId")
@@ -84,9 +87,9 @@ export class VillageController {
   update(
     @Actor() actor: AccountView,
     @Param("villageId", ParseUUIDPipe) id: string,
-    @Body() { version, ...fields }: VillageUpdate,
+    @Body() { version, reason, ...fields }: VillageUpdate,
   ) {
-    return this.store.update(villages, actor.id, id, version, fields);
+    return this.store.update(villages, actor.id, id, version, fields, reason);
   }
 
   @Post(":villageId/reviews")
@@ -114,7 +117,13 @@ export class VillageController {
     @Param("villageId", ParseUUIDPipe) id: string,
     @Query() query: ArchiveQuery,
   ) {
-    return this.store.archive(villages, actor.id, id, query.version);
+    return this.store.archive(
+      villages,
+      actor.id,
+      id,
+      query.version,
+      query.reason,
+    );
   }
 
   @Get(":villageId/audit")

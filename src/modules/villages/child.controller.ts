@@ -37,6 +37,7 @@ import {
 } from "./tracked-store";
 import { ArchiveQuery } from "./village.controller";
 import {
+  ChangeInput,
   EntryInput,
   EntryQuery,
   EntryUpdate,
@@ -51,15 +52,14 @@ import {
   PopulationUpdate,
   PopulationView,
   ReviewInput,
-  VersionInput,
 } from "./village.dto";
 
 // The child collections share the same lifecycle. Explicit pipe types preserve
 // runtime validation and Swagger schemas when TypeScript erases generic types.
 function childController<
   T extends VillageChild,
-  Input extends DeepPartial<T>,
-  Update extends VersionInput,
+  Input extends DeepPartial<T> & { reason: string },
+  Update extends ChangeInput,
 >(
   resource: TrackedResource<T>,
   title: string,
@@ -141,7 +141,14 @@ function childController<
       @Param("villageId", ParseUUIDPipe) villageId: string,
       @Body(validateAs(inputType)) input: Input,
     ) {
-      return this.store.create(resource, actor.id, input, villageId);
+      const { reason, ...fields } = input;
+      return this.store.create(
+        resource,
+        actor.id,
+        fields as unknown as DeepPartial<T>,
+        reason,
+        villageId,
+      );
     }
 
     @Patch(":id")
@@ -157,7 +164,7 @@ function childController<
       @Actor() actor: AccountView,
       @Param("villageId", ParseUUIDPipe) villageId: string,
       @Param("id", ParseUUIDPipe) id: string,
-      @Body(validateAs(updateType)) { version, ...fields }: Update,
+      @Body(validateAs(updateType)) { version, reason, ...fields }: Update,
     ) {
       return this.store.update(
         resource,
@@ -165,6 +172,7 @@ function childController<
         villageId,
         version,
         fields as unknown as DeepPartial<T>,
+        reason,
         id,
       );
     }
@@ -201,6 +209,7 @@ function childController<
         actor.id,
         villageId,
         query.version,
+        query.reason,
         id,
       );
     }

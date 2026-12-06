@@ -180,6 +180,7 @@ export class TrackedStore {
     resource: TrackedResource<T>,
     actorId: string,
     input: DeepPartial<NoInfer<T>>,
+    reason: string,
     villageId?: string,
   ): Promise<T> {
     return this.write(async (manager) => {
@@ -187,6 +188,8 @@ export class TrackedStore {
         ? await this.requireVillage(manager, villageId, true)
         : undefined;
       const repository = manager.getRepository(resource.model);
+      if (!reason.trim())
+        throw new BadRequestException("A submission reason is required");
       const fields = parent ? { ...input, villageId: parent.id } : input;
       const created = repository.create(fields);
       await this.validate(resource, created, manager);
@@ -199,6 +202,7 @@ export class TrackedStore {
         "CREATE",
         null,
         saved,
+        reason,
       );
       return saved;
     });
@@ -210,10 +214,13 @@ export class TrackedStore {
     villageId: string,
     version: number,
     fields: DeepPartial<NoInfer<T>>,
+    reason: string,
     id?: string,
   ): Promise<T> {
     if (!Object.keys(fields).length)
       throw new BadRequestException("Provide at least one field to update");
+    if (!reason.trim())
+      throw new BadRequestException("A change reason is required");
     return this.change(
       resource,
       actorId,
@@ -221,9 +228,13 @@ export class TrackedStore {
       id,
       version,
       "UPDATE",
+      reason,
       async (record, repository, manager) => {
         repository.merge(record, fields);
         record.status = Status.PENDING;
+        record.reviewedBy = null;
+        record.reviewedAt = null;
+        record.rejectionReason = null;
         await this.validate(resource, record, manager);
       },
     );
@@ -243,12 +254,20 @@ export class TrackedStore {
       id,
       review.version,
       review.status === Status.VERIFIED ? "VERIFY" : "REJECT",
+      review.reason,
       async (record, _repository, manager) => {
         checkReview(record, review.status);
+        if (!review.reason.trim()) {
+          throw new BadRequestException("A review reason is required");
+        }
         if (review.status === Status.VERIFIED) {
           await this.validate(resource, record, manager);
         }
         record.status = review.status;
+        record.reviewedBy = actorId;
+        record.reviewedAt = new Date();
+        record.rejectionReason =
+          review.status === Status.REJECTED ? review.reason : null;
       },
     );
   }
@@ -258,8 +277,11 @@ export class TrackedStore {
     actorId: string,
     villageId: string,
     version: number,
+    reason: string,
     id?: string,
   ): Promise<void> {
+    if (!reason.trim())
+      throw new BadRequestException("A change reason is required");
     await this.change(
       resource,
       actorId,
@@ -267,6 +289,7 @@ export class TrackedStore {
       id,
       version,
       "ARCHIVE",
+      reason,
       (record) => {
         record.archivedAt = new Date();
       },
@@ -280,6 +303,7 @@ export class TrackedStore {
     id: string | undefined,
     version: number,
     action: AuditAction,
+    reason: string,
     modify: (
       record: T,
       repository: Repository<T>,
@@ -305,6 +329,7 @@ export class TrackedStore {
         action,
         before,
         saved,
+        reason,
       );
       return saved;
     });
@@ -373,6 +398,7 @@ export class TrackedStore {
     action: AuditAction,
     before: object | null,
     after: RecordEntity,
+    reason: string,
   ) {
     await manager.getRepository(AuditEvent).insert({
       villageId,
@@ -380,6 +406,7 @@ export class TrackedStore {
       resource,
       entityId: after.id,
       action,
+      reason,
       before,
       after,
     });
