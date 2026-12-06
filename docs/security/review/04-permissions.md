@@ -17,7 +17,7 @@ The role expectations below follow [01-role-action-matrix.md](./01-role-action-m
 
 ## Test evidence
 
-[permission-matrix.spec.ts](../../../test/integration/permission-matrix.spec.ts) runs a table of 38 route actions against all four roles: 92 allowed cells and 60 denied cells. It uses real login tokens and the real global `AccessGuard`, with isolated in-memory account/source repositories and a mocked geocoding provider. It does not contact a database or external geocoding service.
+[permission-matrix.spec.ts](../../../test/integration/permission-matrix.spec.ts) runs a table of 39 route actions against all four roles: 96 allowed cells and 60 denied cells. It includes the authenticated-account endpoint and uses real login tokens and the real global `AccessGuard`, with isolated in-memory account/source repositories and a mocked geocoding provider. It does not contact a database or external geocoding service.
 
 Every allowed cell asserts a 2xx response and the expected operation effect. Every denied cell asserts the standard 403 response (`statusCode`, `code`, `message`, and `requestId`), an unchanged in-memory row/effect snapshot, and no protected source content in the response. Coverage includes each child-resource controller's list, detail, create, edit, review, and archive routes.
 
