@@ -2,24 +2,19 @@
 
 ## Scope and evidence
 
-The security task guide requests a comparison against Admin, Editor, Verifier, and Viewer. The available architecture and database documents do not define those roles or assign permissions to them. The database model includes an account `role` field but does not define its allowed values.
-
-The matrix below records the current evidence gap; `UNCLEAR` is not an implemented or inferred policy decision.
+The application defines its roles in `src/database/models.ts`. `AccessGuard` in `src/modules/auth/access.ts` requires authentication globally; routes without `@Roles` allow any authenticated role. The matrix records observed route-level behavior, not an unverified product policy.
 
 ## Matrix
 
-| Action | Admin | Editor | Verifier | Viewer | Evidence |
-|---|---|---|---|---|---|
-| Read protected content | UNCLEAR | UNCLEAR | UNCLEAR | UNCLEAR | No route or authorization implementation is available. |
-| Create or edit content | UNCLEAR | UNCLEAR | UNCLEAR | UNCLEAR | No role-to-action policy is present in the available docs. |
-| Review or verify content | UNCLEAR | UNCLEAR | UNCLEAR | UNCLEAR | No role definitions or review authorization checks are available. |
-| Administer accounts or roles | UNCLEAR | UNCLEAR | UNCLEAR | UNCLEAR | No account-management routes or policy are available. |
+| Action                                                                   | Admin | Editor | Verifier | Viewer | Evidence                                                                                                       |
+| ------------------------------------------------------------------------ | ----- | ------ | -------- | ------ | -------------------------------------------------------------------------------------------------------------- |
+| Read own account and ordinary village/source resources                   | ALLOW | ALLOW  | ALLOW    | ALLOW  | `auth.controller.ts`, `village.controller.ts`, `child.controller.ts`, `source.module.ts`; global `AccessGuard` |
+| Create or edit villages, child records, or sources; use geocoding lookup | ALLOW | ALLOW  | DENY     | DENY   | `writers` in `auth/access.ts`; route decorators in village, child, source, and geocoding controllers           |
+| Review/reject content or read village audit history                      | ALLOW | DENY   | ALLOW    | DENY   | `reviewers` in `auth/access.ts`; route decorators in village and child controllers                             |
+| Archive villages or child records; manage accounts and roles             | ALLOW | DENY   | DENY     | DENY   | `@Roles(Role.ADMIN)` in village, child, and auth controllers                                                   |
 
-## Open policy questions
+The requested roles Admin, Editor, Verifier, and Viewer match the implemented `Role` enum values (`ADMIN`, `EDITOR`, `VERIFIER`, `VIEWER`). No role discrepancies were found.
 
-1. What are the authoritative role values implemented by the application?
-2. Which roles may read protected content, create or edit content, review or verify content, and administer accounts or roles?
-3. Which routes and services enforce each permission?
-4. Which application source branch is the intended baseline for this review?
+## Open policy question
 
-No roles or permissions have been added or inferred. A verified matrix cannot be completed until the applicable implementation and authoritative policy are available in the review baseline.
+No separate product-policy document is present in this checkout. Confirm that these observed route restrictions are the intended policy; the matrix does not infer rules beyond the current guards.
