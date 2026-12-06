@@ -1,6 +1,7 @@
 import "reflect-metadata";
 import { isEmail } from "class-validator";
 import { readSettings } from "../config/settings";
+import { writeLog } from "../common/logging";
 import { hashPassword } from "../modules/auth/credentials";
 import { createDatabase } from "./database";
 import { Account, Role } from "./models";
@@ -17,10 +18,10 @@ async function main() {
   try {
     if (command === "migrate" || command === "baseline") {
       const applied = await db.runMigrations();
-      console.log(
-        "Applied migrations:",
-        applied.map((migration) => migration.name).join(", ") || "none",
-      );
+      writeLog("info", {
+        event: "database.migrations.applied",
+        migrations: applied.map((migration) => migration.name),
+      });
       return;
     }
     if (command === "revert") {
@@ -45,7 +46,7 @@ async function main() {
         active: true,
       });
     });
-    console.log("Administrator created");
+    writeLog("info", { event: "database.bootstrap_admin.created" });
   } finally {
     await db.destroy();
   }
@@ -58,12 +59,14 @@ main().catch((error) => {
     "Set BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_PASSWORD",
     "An active administrator already exists",
   ];
-  console.error(
-    error instanceof Error &&
+  writeLog("error", {
+    event: "database.command.failed",
+    reason:
+      error instanceof Error &&
       (publicMessages.includes(error.message) ||
         error.message.startsWith("Invalid configuration:"))
-      ? error.message
-      : "Database command failed; check connection, migrations, or bootstrap credentials",
-  );
+        ? error.message
+        : "Database command failed; check connection, migrations, or bootstrap credentials",
+  });
   process.exitCode = 1;
 });

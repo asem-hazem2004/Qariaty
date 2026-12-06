@@ -16,7 +16,10 @@ describe("authentication error response", () => {
       json: jest.fn(),
     };
     const host = {
-      switchToHttp: () => ({ getResponse: () => response }),
+      switchToHttp: () => ({
+        getRequest: () => ({ method: "POST", route: { path: "/auth/login" } }),
+        getResponse: () => response,
+      }),
     } as unknown as ArgumentsHost;
     const filter = new HttpErrorFilter(settings);
 

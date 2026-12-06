@@ -5,6 +5,18 @@ import { z } from "zod";
 const int = (fallback: number, min: number, max: number) =>
   z.coerce.number().int().min(min).max(max).default(fallback);
 
+const isHttpOrigin = (value: string): boolean => {
+  try {
+    const url = new URL(value);
+    return (
+      (url.protocol === "http:" || url.protocol === "https:") &&
+      url.origin === value
+    );
+  } catch {
+    return false;
+  }
+};
+
 const userAgentPattern =
   /^[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._+-]*)?\s+\([^)]*(?:[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|https:\/\/[^\s)]+)[^)]*\)$/i;
 
@@ -30,14 +42,8 @@ const schema = z.object({
         .map((x) => x.trim())
         .filter(Boolean),
     )
-    .pipe(
-      z.array(
-        z
-          .string()
-          .url()
-          .regex(/^https?:\/\/[^/]+$/),
-      ),
-    ),
+    .pipe(z.array(z.string().url().refine(isHttpOrigin))),
+  TRUST_PROXY_HOPS: int(0, 0, 10),
   RATE_LIMIT: int(180, 1, 100000),
   LOGIN_RATE_LIMIT: int(10, 1, 10000),
   LOG_LEVEL: z.enum(["silent", "error", "info"]).default("info"),
@@ -80,5 +86,12 @@ export function readSettings(env: NodeJS.ProcessEnv = process.env): Settings {
         result.error.issues.map((issue) => issue.path.join(".")).join(", "),
     );
   }
-  return result.data;
+  const settings = result.data;
+  if (settings.NODE_ENV === "production" && !settings.CORS_ORIGINS.length) {
+    throw new Error("Invalid configuration: CORS_ORIGINS");
+  }
+  if (settings.NODE_ENV !== "production" && !settings.CORS_ORIGINS.length) {
+    settings.CORS_ORIGINS = [`http://localhost:${settings.PORT}`];
+  }
+  return settings;
 }

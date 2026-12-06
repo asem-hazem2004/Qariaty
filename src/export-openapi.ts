@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { createApp, openApi } from "./application";
 import { readSettings } from "./config/settings";
+import { writeLog } from "./common/logging";
 
 async function main() {
   // This process generates metadata with a disconnected datasource.
@@ -26,6 +27,9 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error(error);
+  writeLog("error", {
+    event: "openapi.export.failed",
+    errorType: error instanceof Error ? error.constructor.name : "UnknownError",
+  });
   process.exitCode = 1;
 });

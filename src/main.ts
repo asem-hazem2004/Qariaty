@@ -2,6 +2,7 @@ import "reflect-metadata";
 import { SwaggerModule } from "@nestjs/swagger";
 import { createApp, openApi } from "./application";
 import { readSettings } from "./config/settings";
+import { writeLog } from "./common/logging";
 
 async function main() {
   const settings = readSettings();
@@ -14,28 +15,24 @@ async function main() {
   });
   await app.listen(settings.PORT, "0.0.0.0");
   if (settings.LOG_LEVEL === "info") {
-    console.log(
-      JSON.stringify({
-        level: "info",
-        event: "server.started",
-        port: settings.PORT,
-      }),
-    );
+    writeLog("info", {
+      level: "info",
+      event: "server.started",
+      port: settings.PORT,
+    });
   }
 }
 
 main().catch((error) => {
-  console.error(
-    JSON.stringify({
-      level: "error",
-      event: "server.start_failed",
-      reason:
-        error instanceof Error &&
-        error.message.startsWith("Invalid configuration:")
-          ? error.message
-          : "Application could not initialize",
-    }),
-  );
+  writeLog("error", {
+    level: "error",
+    event: "server.start_failed",
+    reason:
+      error instanceof Error &&
+      error.message.startsWith("Invalid configuration:")
+        ? error.message
+        : "Application could not initialize",
+  });
   process.exitCode = 1;
   //asd
 });

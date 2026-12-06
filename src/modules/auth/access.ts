@@ -44,10 +44,10 @@ export class AccessGuard implements CanActivate {
     if (!header)
       throw new UnauthorizedException("Bearer access token required");
     const actor = await this.auth.authenticate(header[1]);
+    request.actor = actor;
     const roles = this.reflector.getAllAndOverride<Role[]>(ROLES, targets);
     if (roles && !roles.includes(actor.role))
       throw new ForbiddenException("Role does not permit this operation");
-    request.actor = actor;
     return true;
   }
 }

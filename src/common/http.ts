@@ -17,6 +17,7 @@ import { NextFunction, Request, Response } from "express";
 import helmet from "helmet";
 import { randomUUID } from "node:crypto";
 import { Settings } from "../config/settings";
+import { writeLog } from "./logging";
 
 export class PageQuery {
   @ApiPropertyOptional({ default: 1, minimum: 1, maximum: 10000 })
@@ -99,7 +100,9 @@ export class HttpErrorFilter implements ExceptionFilter {
   constructor(private readonly settings: Settings) {}
 
   catch(error: unknown, host: ArgumentsHost): void {
-    const response = host.switchToHttp().getResponse<Response>();
+    const http = host.switchToHttp();
+    const request = http.getRequest<Request & { actor?: { id?: string } }>();
+    const response = http.getResponse<Response>();
     const requestId = String(
       response.getHeader("X-Request-Id") ?? randomUUID(),
     );
@@ -122,30 +125,33 @@ export class HttpErrorFilter implements ExceptionFilter {
             ? value
             : (errors[statusCode] ?? "Request failed");
     if (statusCode >= 500 && this.settings.LOG_LEVEL !== "silent") {
-      console.error(
-        JSON.stringify({
-          level: "error",
-          event: "request.error",
-          requestId,
-          statusCode,
-          errorType:
-            error instanceof Error ? error.constructor.name : "UnknownError",
-        }),
-      );
-    }
-    response
-      .status(statusCode)
-      .json({
-        statusCode,
-        code,
-        message,
-        ...(details ? { details } : {}),
+      writeLog("error", {
+        level: "error",
+        event: "request.error",
         requestId,
+        statusCode,
+        method: request.method,
+        route: request.route?.path ?? "unmatched",
+        actorId: request.actor?.id,
+        errorType:
+          error instanceof Error ? error.constructor.name : "UnknownError",
       });
+    }
+    response.status(statusCode).json({
+      statusCode,
+      code,
+      message,
+      ...(details ? { details } : {}),
+      requestId,
+    });
   }
 }
 
 export function configureHttp(app: INestApplication, settings: Settings): void {
+  app
+    .getHttpAdapter()
+    .getInstance()
+    .set("trust proxy", settings.TRUST_PROXY_HOPS);
   app.setGlobalPrefix("api/v1");
   app.use(helmet());
   app.use((req: Request, res: Response, next: NextFunction) => {
@@ -155,27 +161,27 @@ export function configureHttp(app: INestApplication, settings: Settings): void {
     res.setHeader("Cache-Control", "no-store");
     if (settings.LOG_LEVEL === "info") {
       res.once("finish", () =>
-        console.log(
-          JSON.stringify({
-            level: "info",
-            event: "request.completed",
-            requestId,
-            method: req.method,
-            route: req.route?.path ?? "unmatched",
-            statusCode: res.statusCode,
-            durationMs: Math.round((performance.now() - start) * 100) / 100,
-          }),
-        ),
+        writeLog("info", {
+          level: "info",
+          event: "request.completed",
+          requestId,
+          method: req.method,
+          route: req.route?.path ?? "unmatched",
+          statusCode: res.statusCode,
+          durationMs: Math.round((performance.now() - start) * 100) / 100,
+          actorId: (req as Request & { actor?: { id?: string } }).actor?.id,
+        }),
       );
     }
     next();
   });
-  if (settings.CORS_ORIGINS.length) {
-    app.enableCors({
-      origin: settings.CORS_ORIGINS,
-      exposedHeaders: ["X-Request-Id"],
-    });
-  }
+  app.enableCors({
+    origin: settings.CORS_ORIGINS,
+    methods: ["GET", "HEAD", "POST", "PATCH", "DELETE"],
+    allowedHeaders: ["Authorization", "Content-Type"],
+    exposedHeaders: ["X-Request-Id"],
+    maxAge: 600,
+  });
   app.useGlobalPipes(
     new ValidationPipe({
       transform: true,
