@@ -33,12 +33,13 @@ import {
   ValidatorConstraint,
   ValidatorConstraintInterface,
 } from "class-validator";
-import { DataSource } from "typeorm";
+import { DataSource, EntityManager } from "typeorm";
 import { ApiErrors, offset, PageQuery, pageOf, Trim } from "../../common/http";
 import { ApiPage, Operation } from "../../common/openapi";
 import { DATABASE } from "../../database/database";
-import { Source, SourceType } from "../../database/models";
-import { Roles, writers } from "../auth/access";
+import { AuditEvent, Source, SourceType } from "../../database/models";
+import { Actor, Roles, writers } from "../auth/access";
+import { AccountView } from "../auth/auth.dto";
 
 const placeholderSourceText = new Set([
   "test",
@@ -229,9 +230,22 @@ export class SourceService {
     return source;
   }
 
-  create(input: SourceInput) {
-    const repository = this.db.getRepository(Source);
-    return repository.save(repository.create(input));
+  create(actorId: string, input: SourceInput) {
+    return this.db.transaction(async (manager: EntityManager) => {
+      const repository = manager.getRepository(Source);
+      const source = await repository.save(repository.create(input));
+      await manager.getRepository(AuditEvent).insert({
+        villageId: null,
+        actorId,
+        entityId: source.id,
+        resource: "source",
+        action: "CREATE",
+        reason: "Citation source created",
+        before: null,
+        after: { id: source.id, sourceType: source.sourceType },
+      });
+      return source;
+    });
   }
 }
 
@@ -262,8 +276,8 @@ class SourceController {
   @Operation("Record a reusable immutable citation", "ADMIN or EDITOR")
   @ApiCreatedResponse({ type: SourceView })
   @ApiErrors(403)
-  create(@Body() input: SourceInput) {
-    return this.sources.create(input);
+  create(@Actor() actor: AccountView, @Body() input: SourceInput) {
+    return this.sources.create(actor.id, input);
   }
 }
 

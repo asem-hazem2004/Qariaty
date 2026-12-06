@@ -194,7 +194,8 @@ export type AuditAction = "CREATE" | "UPDATE" | "VERIFY" | "REJECT" | "ARCHIVE";
 @Entity("audit_event")
 export class AuditEvent {
   @PrimaryGeneratedColumn("uuid") id!: string;
-  @Column("uuid", { name: "village_id" }) villageId!: string;
+  @Column("uuid", { name: "village_id", nullable: true })
+  villageId!: string | null;
   @Column("uuid", { name: "actor_id" }) actorId!: string;
   @Column("uuid", { name: "entity_id" }) entityId!: string;
   @Column("text") resource!: string;

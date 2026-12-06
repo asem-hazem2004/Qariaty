@@ -14,7 +14,7 @@ import { DataSource } from "typeorm";
 import { PageQuery, offset, pageOf } from "../../common/http";
 import { SETTINGS, Settings } from "../../config/settings";
 import { DATABASE } from "../../database/database";
-import { Account, Role } from "../../database/models";
+import { Account, AuditEvent, Role } from "../../database/models";
 import {
   AccountView,
   CreateAccountDto,
@@ -26,6 +26,10 @@ import { hashPassword, validatePassword } from "./credentials";
 export function accountView(account: Account): AccountView {
   const { id, email, role, active, createdAt, updatedAt } = account;
   return { id, email, role, active, createdAt, updatedAt };
+}
+
+function accountAuditState(account: Account) {
+  return { id: account.id, role: account.role, active: account.active };
 }
 
 @Injectable()
@@ -97,21 +101,41 @@ export class AuthService {
   }
 
   async create(actorId: string, input: CreateAccountDto): Promise<AccountView> {
-    await this.requireAdministrator(actorId);
-    const accounts = this.db.getRepository(Account);
     const passwordHash = await hashPassword(
       input.password,
       this.settings.BCRYPT_ROUNDS,
     );
     try {
-      const account = await accounts.save(
-        accounts.create({
-          email: input.email,
-          role: input.role,
+      const account = await this.db.transaction(async (manager) => {
+        await manager.query("SELECT pg_advisory_xact_lock(671102)");
+        const accounts = manager.getRepository(Account);
+        const actor = await accounts.findOneBy({
+          id: actorId,
           active: true,
-          passwordHash,
-        }),
-      );
+          role: Role.ADMIN,
+        });
+        if (!actor)
+          throw new ForbiddenException("Administrator account required");
+        const created = await accounts.save(
+          accounts.create({
+            email: input.email,
+            role: input.role,
+            active: true,
+            passwordHash,
+          }),
+        );
+        await manager.getRepository(AuditEvent).insert({
+          villageId: null,
+          actorId,
+          entityId: created.id,
+          resource: "account",
+          action: "CREATE",
+          reason: "Account created by administrator",
+          before: null,
+          after: accountAuditState(created),
+        });
+        return created;
+      });
       return accountView(account);
     } catch (error) {
       if (
@@ -159,8 +183,23 @@ export class AuthService {
         throw new ForbiddenException("Administrator account required");
       const account = await accounts.findOneBy({ id: targetId });
       if (!account) throw new NotFoundException("Account not found");
-      accounts.merge(account, input);
-      return accountView(await accounts.save(account));
+      const before = accountAuditState(account);
+      accounts.merge(account, {
+        ...(input.role !== undefined && { role: input.role }),
+        ...(input.active !== undefined && { active: input.active }),
+      });
+      const updated = await accounts.save(account);
+      await manager.getRepository(AuditEvent).insert({
+        villageId: null,
+        actorId,
+        entityId: updated.id,
+        resource: "account",
+        action: "UPDATE",
+        reason: "Administrator changed account role or active state",
+        before,
+        after: accountAuditState(updated),
+      });
+      return accountView(updated);
     });
   }
 }

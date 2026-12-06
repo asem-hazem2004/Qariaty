@@ -152,7 +152,7 @@ describe("registered route guard coverage", () => {
   it("requires every registered route to reject anonymous access or be allowlisted", async () => {
     const routes = registeredRoutes(app);
     const routeKeys = routes.map(({ method, path }) => `${method} ${path}`);
-    expect(routes).toHaveLength(42);
+    expect(routes).toHaveLength(43);
 
     for (const [publicRoute, details] of publicRouteAllowlist) {
       expect(routeKeys).toContain(publicRoute);

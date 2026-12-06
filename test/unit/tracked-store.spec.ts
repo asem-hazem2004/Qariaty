@@ -50,6 +50,8 @@ const secondPopulationId = "00000000-0000-4000-8000-000000000006";
 class MemoryDatabase {
   private readonly rows = new Map<object, object[]>();
   private nextId = 0;
+  private nextSaveFailure: Error | undefined;
+  private nextAuditFailure: Error | undefined;
   private transactionTail: Promise<void> = Promise.resolve();
   readonly manager: EntityManager;
   readonly dataSource: DataSource;
@@ -77,6 +79,14 @@ class MemoryDatabase {
     return (this.rows.get(model) ?? []) as T[];
   }
 
+  failNextSave() {
+    this.nextSaveFailure = new Error("Injected entity save failure");
+  }
+
+  failNextAuditInsert() {
+    this.nextAuditFailure = new Error("Injected audit write failure");
+  }
+
   private repository<T extends ObjectLiteral>(
     target: EntityTarget<T>,
   ): Repository<T> {
@@ -89,13 +99,29 @@ class MemoryDatabase {
       findOne: async (options: { where: object }) => find(options.where),
       findOneBy: async (where: object) => find(where),
       existsBy: async (where: object) => find(where) !== null,
+      findAndCount: async ({
+        where,
+        skip = 0,
+        take = 20,
+      }: { where?: object; skip?: number; take?: number } = {}) => {
+        const selected = where
+          ? records.filter((record) => this.matches(record, where))
+          : records;
+        return [selected.slice(skip, skip + take), selected.length] as const;
+      },
       create: (input: object) => Object.assign(new model(), input),
       merge: (entity: T, ...parts: object[]) => Object.assign(entity, ...parts),
       save: async (entity: T) => this.save(records, entity),
       insert: async (input: object | object[]) => {
+        if (target === AuditEvent && this.nextAuditFailure) {
+          const error = this.nextAuditFailure;
+          this.nextAuditFailure = undefined;
+          throw error;
+        }
         const values = Array.isArray(input) ? input : [input];
         for (const value of values) {
-          const record = Object.assign(new model(), value);
+          const serialized = JSON.parse(JSON.stringify(value)) as object;
+          const record = Object.assign(new model(), serialized);
           this.assignId(record);
           records.push(record);
         }
@@ -121,6 +147,11 @@ class MemoryDatabase {
     records: T[],
     entity: T,
   ): Promise<T> {
+    if (this.nextSaveFailure) {
+      const error = this.nextSaveFailure;
+      this.nextSaveFailure = undefined;
+      throw error;
+    }
     if (entity instanceof Tracked) {
       entity.status ??= Status.PENDING;
       entity.version ??= 1;
@@ -250,6 +281,7 @@ function setup(
     populations?: Population[];
     entries?: KnowledgeEntry[];
     sources?: Source[];
+    auditEvents?: AuditEvent[];
   } = {},
 ) {
   const memory = new MemoryDatabase();
@@ -263,7 +295,7 @@ function setup(
   );
   memory.seed(Population, ...(records.populations ?? []));
   memory.seed(KnowledgeEntry, ...(records.entries ?? []));
-  memory.seed(AuditEvent);
+  memory.seed(AuditEvent, ...(records.auditEvents ?? []));
   return { memory, store: new TrackedStore(memory.dataSource) };
 }
 
@@ -349,6 +381,25 @@ describe("population DTO validation", () => {
 });
 
 describe("tracked review and conflict workflow", () => {
+  it("limits the global audit listing to events without a village scope", async () => {
+    const globalEvent = Object.assign(new AuditEvent(), {
+      id: "global-event",
+      villageId: null,
+    });
+    const villageEvent = Object.assign(new AuditEvent(), {
+      id: "village-event",
+      villageId,
+    });
+    const { store } = setup({ auditEvents: [globalEvent, villageEvent] });
+
+    await expect(store.adminAudit({ page: 1, limit: 20 })).resolves.toEqual({
+      items: [globalEvent],
+      page: 1,
+      limit: 20,
+      total: 1,
+    });
+  });
+
   it("starts new population records pending, audits reviews, and requires resubmission after rejection", async () => {
     const { memory, store } = setup();
     const created = await store.create(
@@ -439,6 +490,17 @@ describe("tracked review and conflict workflow", () => {
     expect(events[3].reason).toBe(
       "Correcting the value using the cited record",
     );
+    expect(events[0]).toEqual(
+      expect.objectContaining({
+        villageId,
+        actorId,
+        entityId: created.id,
+        resource: "population",
+        action: "CREATE",
+        before: null,
+        after: expect.objectContaining({ id: created.id, value: 20 }),
+      }),
+    );
     const rejectedWhilePending = await store.review(
       populations,
       actorId,
@@ -468,6 +530,50 @@ describe("tracked review and conflict workflow", () => {
       ),
     ).rejects.toBeInstanceOf(ConflictException);
     expect(original.value).toBe(100);
+    expect(memory.list(AuditEvent)).toHaveLength(0);
+  });
+
+  it("rolls back a tracked change when saving the record fails", async () => {
+    const original = makePopulation(firstPopulationId);
+    const { memory, store } = setup({ populations: [original] });
+    memory.failNextSave();
+
+    await expect(
+      store.update(
+        populations,
+        actorId,
+        villageId,
+        1,
+        { value: 101 },
+        "Correcting a cited population figure",
+        firstPopulationId,
+      ),
+    ).rejects.toThrow("Injected entity save failure");
+
+    expect(original.value).toBe(100);
+    expect(original.version).toBe(1);
+    expect(memory.list(AuditEvent)).toHaveLength(0);
+  });
+
+  it("rolls back a tracked change when its audit event cannot be written", async () => {
+    const original = makePopulation(firstPopulationId);
+    const { memory, store } = setup({ populations: [original] });
+    memory.failNextAuditInsert();
+
+    await expect(
+      store.update(
+        populations,
+        actorId,
+        villageId,
+        1,
+        { value: 101 },
+        "Correcting a cited population figure",
+        firstPopulationId,
+      ),
+    ).rejects.toThrow("Injected audit write failure");
+
+    expect(original.value).toBe(100);
+    expect(original.version).toBe(1);
     expect(memory.list(AuditEvent)).toHaveLength(0);
   });
 

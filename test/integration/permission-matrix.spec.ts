@@ -111,6 +111,13 @@ const permissionActions: PermissionAction[] = [
     allowed: reviewers,
     effect: "village:audit",
   },
+  {
+    name: "read global audit history",
+    method: "get",
+    path: () => "/api/v1/audit",
+    allowed: adminOnly,
+    effect: "audit:global",
+  },
   ...childResources.flatMap(({ name }) => [
     {
       name: `list ${name}`,

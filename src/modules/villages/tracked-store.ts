@@ -176,6 +176,20 @@ export class TrackedStore {
     });
   }
 
+  async adminAudit(query: PageQuery) {
+    return this.db.transaction("REPEATABLE READ", async (manager) => {
+      const [records, total] = await manager
+        .getRepository(AuditEvent)
+        .findAndCount({
+          where: { villageId: IsNull() },
+          order: { createdAt: "DESC", id: "DESC" },
+          skip: offset(query),
+          take: query.limit,
+        });
+      return pageOf(records, total, query);
+    });
+  }
+
   create<T extends RecordEntity>(
     resource: TrackedResource<T>,
     actorId: string,
