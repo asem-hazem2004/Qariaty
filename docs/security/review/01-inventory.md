@@ -2,38 +2,67 @@
 
 ## Scope reviewed
 
-Reviewed the tracked files available in the `sayf-branch` checkout:
+The inventory reflects the application source in this checkout, including the route controllers, authentication guard, role model, configuration, and tests.
 
-| Path | Purpose and evidence |
-|---|---|
-| `docs/architecture/design.md` | Describes the intended modular API architecture. It mentions versioned REST controllers, JWT and role guards, services, and a transactional audit writer, but does not identify source paths or concrete behavior. |
-| `docs/database/model.md` | Describes the proposed relational model, including an account role field and audit events. It does not define role values, access policy, or HTTP routes. |
+| Path                                         | Purpose                                                                                       |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `src/app.module.ts`                          | Registers the public health controller, modules, and global throttling/authentication guards. |
+| `src/main.ts`                                | Publishes the raw OpenAPI JSON document.                                                      |
+| `src/modules/auth/access.ts`                 | Defines `@Public`, `@Roles`, the `AccessGuard`, and role groups.                              |
+| `src/modules/auth/auth.controller.ts`        | Login, current-account, and account-management endpoints.                                     |
+| `src/modules/villages/village.controller.ts` | Village read, write, review, archive, and audit endpoints.                                    |
+| `src/modules/villages/child.controller.ts`   | Shared lifecycle endpoints for names, population, entries, and nearby places.                 |
+| `src/modules/sources/source.module.ts`       | Citation read and create endpoints.                                                           |
+| `src/modules/geocoding/geocoding.module.ts`  | Writer-only geocoding lookup endpoint.                                                        |
+| `src/database/models.ts`                     | Account model and supported role values.                                                      |
 
-No application source, route/controller definitions, configuration files, test files, or package/build manifests are present in this checkout. Consequently, this inventory cannot verify implementation behavior.
+## Authentication and authorization
 
-## Authentication and authorization inventory
+`AccessGuard` is registered globally. Unless marked `@Public`, a route requires a bearer JWT that verifies with the configured algorithm, issuer, and audience and resolves to an active account. `@Roles` adds the route's role restriction. The `ThrottlerGuard` is also registered globally; login has a separate rate limit.
 
-The architecture document names JWT authentication and role guards as intended components. Their implementation paths, token claims, sign-in flow, guard behavior, role definitions, and service-level authorization checks are not available to inspect.
+The raw OpenAPI JSON route is registered directly by `SwaggerModule.setup` in `src/main.ts`, outside controller guards; it is included in the explicit public-route allowlist.
 
 ## Route inventory
 
-No route or controller definitions are present in the checkout. Therefore, no endpoint list can be produced and completeness for protected routes cannot be verified.
+The table lists the public and protected routes. The child-resource rows each expand to four resource paths: `names`, `population`, `entries`, and `nearby-places`. Here, `:resource` is shorthand for one of those literal path segments, not a caller-controlled parameter.
 
-| Method | Path | Authentication | Allowed roles | Check location |
-|---|---|---|---|---|
-| Not verifiable | Not verifiable | Not verifiable | Not verifiable | Route definitions are absent |
+| Method | Path                                                | Access    | Allowed roles           | Check location                                                            |
+| ------ | --------------------------------------------------- | --------- | ----------------------- | ------------------------------------------------------------------------- |
+| GET    | `/api/v1/health`                                    | Public    | —                       | `@Public` on `HealthController.health`                                    |
+| POST   | `/api/v1/auth/login`                                | Public    | —                       | `@Public` on `LoginController.login`; login throttling                    |
+| GET    | `/api/v1/openapi.json`                              | Public    | —                       | Raw JSON document registration in `src/main.ts`; contains the API schema  |
+| GET    | `/api/v1/auth/me`                                   | Protected | All authenticated roles | Global `AccessGuard`                                                      |
+| GET    | `/api/v1/accounts`                                  | Protected | ADMIN                   | `@Roles(Role.ADMIN)` on `AccountController`                               |
+| POST   | `/api/v1/accounts`                                  | Protected | ADMIN                   | `@Roles(Role.ADMIN)` on `AccountController`                               |
+| PATCH  | `/api/v1/accounts/:id`                              | Protected | ADMIN                   | `@Roles(Role.ADMIN)` on `AccountController`; service prevents self-change |
+| GET    | `/api/v1/villages`                                  | Protected | All authenticated roles | Global `AccessGuard`                                                      |
+| GET    | `/api/v1/villages/:villageId`                       | Protected | All authenticated roles | Global `AccessGuard`                                                      |
+| POST   | `/api/v1/villages`                                  | Protected | ADMIN, EDITOR           | `@Roles(...writers)`                                                      |
+| PATCH  | `/api/v1/villages/:villageId`                       | Protected | ADMIN, EDITOR           | `@Roles(...writers)`                                                      |
+| POST   | `/api/v1/villages/:villageId/reviews`               | Protected | ADMIN, VERIFIER         | `@Roles(...reviewers)`                                                    |
+| DELETE | `/api/v1/villages/:villageId`                       | Protected | ADMIN                   | `@Roles(Role.ADMIN)`                                                      |
+| GET    | `/api/v1/villages/:villageId/audit`                 | Protected | ADMIN, VERIFIER         | `@Roles(...reviewers)`                                                    |
+| GET    | `/api/v1/villages/:villageId/:resource`             | Protected | All authenticated roles | Global `AccessGuard`; child controller                                    |
+| GET    | `/api/v1/villages/:villageId/:resource/:id`         | Protected | All authenticated roles | Global `AccessGuard`; child controller scopes ID to village               |
+| POST   | `/api/v1/villages/:villageId/:resource`             | Protected | ADMIN, EDITOR           | `@Roles(...writers)`                                                      |
+| PATCH  | `/api/v1/villages/:villageId/:resource/:id`         | Protected | ADMIN, EDITOR           | `@Roles(...writers)`; child ID scoped to village                          |
+| POST   | `/api/v1/villages/:villageId/:resource/:id/reviews` | Protected | ADMIN, VERIFIER         | `@Roles(...reviewers)`; child ID scoped to village                        |
+| DELETE | `/api/v1/villages/:villageId/:resource/:id`         | Protected | ADMIN                   | `@Roles(Role.ADMIN)`; child ID scoped to village                          |
+| GET    | `/api/v1/sources`                                   | Protected | All authenticated roles | Global `AccessGuard`                                                      |
+| GET    | `/api/v1/sources/:id`                               | Protected | All authenticated roles | Global `AccessGuard`                                                      |
+| POST   | `/api/v1/sources`                                   | Protected | ADMIN, EDITOR           | `@Roles(...writers)`                                                      |
+| GET    | `/api/v1/geocoding/candidates`                      | Protected | ADMIN, EDITOR           | `@Roles(...writers)` on controller                                        |
 
-## Configuration, logging, throttling, and audit
+This represents 42 registered routes: 39 protected and three explicitly public. The child-resource patterns account for 24 routes.
 
-The architecture document describes configuration, request tracing, throttling, and a transactional audit writer at a conceptual level. Their implementation paths, configuration variables, and behavior cannot be confirmed from the available files.
+## Configuration and verification
 
-## Tests and verification commands
+`src/config/settings.ts` validates database, JWT, geocoding, CORS, and rate-limit configuration. Protected route behavior and role expectations are tested without a live database or geocoding service.
 
-No test files or project manifests are present in this checkout. The test runner, database/application test setup, lint command, typecheck command, and full test command are not discoverable.
+| Command             | Purpose                            |
+| ------------------- | ---------------------------------- |
+| `npm test`          | Run all unit and integration tests |
+| `npm run typecheck` | TypeScript validation              |
+| `npm run lint`      | ESLint                             |
 
-## Open blockers
-
-- Add or select the application source branch to inventory concrete authentication, authorization, and route behavior.
-- Provide the project manifests and tests to identify exact verification commands.
-
-The acceptance criterion requiring every protected route to appear in the route table remains unverified because route definitions are unavailable.
+See [01-role-action-matrix.md](./01-role-action-matrix.md) for role policy and its remaining product-policy confirmation question.
