@@ -70,6 +70,11 @@ export async function createIdorTestContext(): Promise<IdorTestContext> {
     id: parentVillageId,
     archivedAt: null,
   });
+  const foreignVillage = Object.assign(new Village(), {
+    id: foreignVillageId,
+    archivedAt: null,
+  });
+  const villages = [parentVillage, foreignVillage];
   const children = [
     Object.assign(new VillageName(), {
       id: childIds.names,
@@ -143,9 +148,10 @@ export async function createIdorTestContext(): Promise<IdorTestContext> {
   };
   const villageRepository = {
     findOne: async ({ where }: { where: Record<string, unknown> }) => {
-      if (where.id !== parentVillage.id) return null;
-      if (where.archivedAt && parentVillage.archivedAt !== null) return null;
-      return parentVillage;
+      const village = villages.find((candidate) => candidate.id === where.id);
+      if (!village) return null;
+      if (where.archivedAt && village.archivedAt !== null) return null;
+      return village;
     },
   };
   const childRepositories = new Map<
@@ -256,6 +262,7 @@ export async function createIdorTestContext(): Promise<IdorTestContext> {
 
   const snapshot = () =>
     JSON.stringify({
+      villages: villages.map(({ id, archivedAt }) => ({ id, archivedAt })),
       children: children.map((child) => ({
         id: child.id,
         villageId: child.villageId,
