@@ -1,5 +1,6 @@
 import "reflect-metadata";
 import { mkdir, writeFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
 import { createApp, openApi } from "./application";
 import { readSettings } from "./config/settings";
 
@@ -8,7 +9,7 @@ async function main() {
   const settings = readSettings({
     NODE_ENV: "test",
     DATABASE_URL: "postgresql://unused@localhost/unused",
-    JWT_SECRET: "openapi-export-only-no-runtime-secret",
+    JWT_SECRET: randomBytes(32).toString("hex"),
     BCRYPT_ROUNDS: "10",
     LOG_LEVEL: "silent",
   });
