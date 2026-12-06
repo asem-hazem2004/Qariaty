@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { JwtService } from "@nestjs/jwt";
 import request from "supertest";
 import {
   Category,
@@ -9,7 +10,13 @@ import {
   SourceType,
   Status,
 } from "../../src/database/models";
-import { actorHeaders, createRoleAccount } from "../support/auth-test-actors";
+import {
+  actorHeaders,
+  anonymousActor,
+  AuthenticatedActor,
+  createRoleAccount,
+  TestActor,
+} from "../support/auth-test-actors";
 import {
   createMatrixActor,
   createPermissionMatrixContext,
@@ -33,7 +40,7 @@ interface PermissionAction {
   method: "get" | "post" | "patch" | "delete";
   path(ids: RouteIds): string;
   allowed: Role[];
-  effect: string;
+  effect?: string;
   query?(ids: RouteIds): Record<string, string | number>;
   body?(ids: RouteIds): object;
 }
@@ -77,6 +84,12 @@ const childResources = [
 ];
 
 const permissionActions: PermissionAction[] = [
+  {
+    name: "read the authenticated account",
+    method: "get",
+    path: () => "/api/v1/auth/me",
+    allowed: allRoles,
+  },
   {
     name: "list villages",
     method: "get",
@@ -270,7 +283,7 @@ const permissionActions: PermissionAction[] = [
 
 async function callAction(
   context: PermissionMatrixContext,
-  actor: Awaited<ReturnType<typeof createMatrixActor>>["actor"],
+  actor: TestActor,
   action: PermissionAction,
   ids: RouteIds,
 ) {
@@ -341,14 +354,22 @@ describe.each(Object.values(Role))("permission matrix for %s", (role) => {
 
       for (const action of permissionActions) {
         const before = context.snapshot();
-        const effectBefore = context.effects[action.effect] ?? 0;
+        const effectBefore = action.effect
+          ? (context.effects[action.effect] ?? 0)
+          : 0;
         const response = await callAction(context, actor, action, ids);
         const permitted = action.allowed.includes(role);
 
         if (permitted) {
           expect(response.status).toBeGreaterThanOrEqual(200);
           expect(response.status).toBeLessThan(300);
-          expect(context.effects[action.effect]).toBe(effectBefore + 1);
+          if (action.effect) {
+            expect(context.effects[action.effect]).toBe(effectBefore + 1);
+          } else {
+            expect(response.body).toEqual(
+              expect.objectContaining({ email: actor.email, role: actor.role }),
+            );
+          }
         } else {
           expect(response.status).toBe(403);
           expect(response.body).toEqual(
@@ -362,6 +383,130 @@ describe.each(Object.values(Role))("permission matrix for %s", (role) => {
           expect(context.snapshot()).toBe(before);
           expect(JSON.stringify(response.body)).not.toContain(
             "Protected matrix source",
+          );
+        }
+      }
+    } finally {
+      await context.close();
+    }
+  });
+});
+
+describe("protected route authentication", () => {
+  it("rejects missing, invalid, expired, and insufficient callers without effects", async () => {
+    const context = await createPermissionMatrixContext();
+    try {
+      const target = await createRoleAccount(context, Role.VIEWER);
+      const actors = new Map<Role, AuthenticatedActor>();
+      const fixtures = new Map<
+        Role,
+        Awaited<ReturnType<typeof createMatrixActor>>
+      >();
+      for (const role of allRoles) {
+        const fixture = await createMatrixActor(context, role);
+        fixtures.set(role, fixture);
+        actors.set(role, fixture.actor);
+      }
+
+      const adminFixture = fixtures.get(Role.ADMIN);
+      if (!adminFixture) throw new Error("Admin test actor was not created");
+      const expiredToken = await context.app
+        .get(JwtService)
+        .signAsync({ sub: adminFixture.fixture.account.id }, { expiresIn: -1 });
+      const invalidActor: AuthenticatedActor = {
+        role: Role.ADMIN,
+        email: "invalid-token@example.test",
+        accessToken: "invalid.token.value",
+      };
+      const expiredActor: AuthenticatedActor = {
+        role: Role.ADMIN,
+        email: "expired-token@example.test",
+        accessToken: expiredToken,
+      };
+      const ids: RouteIds = {
+        villageId: randomUUID(),
+        recordId: randomUUID(),
+        accountId: target.account.id,
+        sourceId: randomUUID(),
+      };
+      await addExistingSource(context, ids.sourceId);
+
+      for (const action of permissionActions) {
+        for (const actor of [anonymousActor, invalidActor, expiredActor]) {
+          const before = context.snapshot();
+          const response = await callAction(context, actor, action, ids);
+          expect(response.status).toBe(401);
+          expect(response.body).toEqual(
+            expect.objectContaining({
+              statusCode: 401,
+              code: "UNAUTHORIZED",
+              message: expect.any(String),
+              requestId: expect.any(String),
+            }),
+          );
+          expect(Object.keys(response.body).sort()).toEqual([
+            "code",
+            "message",
+            "requestId",
+            "statusCode",
+          ]);
+          expect(response.body).not.toHaveProperty("stack");
+          expect(JSON.stringify(response.body)).not.toMatch(
+            /\bat\s+[^\n]*:\d+:\d+/i,
+          );
+          expect(JSON.stringify(response.body)).not.toContain(
+            target.account.email,
+          );
+          expect(context.snapshot()).toBe(before);
+        }
+
+        const insufficientRole = allRoles.find(
+          (role) => !action.allowed.includes(role),
+        );
+        if (insufficientRole) {
+          const actor = actors.get(insufficientRole);
+          if (!actor) throw new Error(`Missing ${insufficientRole} test actor`);
+          const before = context.snapshot();
+          const response = await callAction(context, actor, action, ids);
+          expect(response.status).toBe(403);
+          expect(response.body).toEqual(
+            expect.objectContaining({
+              statusCode: 403,
+              code: "FORBIDDEN",
+              message: expect.any(String),
+              requestId: expect.any(String),
+            }),
+          );
+          expect(Object.keys(response.body).sort()).toEqual([
+            "code",
+            "message",
+            "requestId",
+            "statusCode",
+          ]);
+          expect(response.body).not.toHaveProperty("stack");
+          expect(JSON.stringify(response.body)).not.toMatch(
+            /\bat\s+[^\n]*:\d+:\d+/i,
+          );
+          expect(JSON.stringify(response.body)).not.toContain(
+            target.account.email,
+          );
+          expect(context.snapshot()).toBe(before);
+        }
+
+        const requiredRole = action.allowed[0];
+        const actor = actors.get(requiredRole);
+        if (!actor) throw new Error(`Missing ${requiredRole} test actor`);
+        const effectBefore = action.effect
+          ? (context.effects[action.effect] ?? 0)
+          : 0;
+        const response = await callAction(context, actor, action, ids);
+        expect(response.status).toBeGreaterThanOrEqual(200);
+        expect(response.status).toBeLessThan(300);
+        if (action.effect) {
+          expect(context.effects[action.effect]).toBe(effectBefore + 1);
+        } else {
+          expect(response.body).toEqual(
+            expect.objectContaining({ email: actor.email, role: actor.role }),
           );
         }
       }
