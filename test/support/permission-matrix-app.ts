@@ -55,13 +55,15 @@ export interface PermissionMatrixContext {
   snapshot(): string;
 }
 
-export async function createPermissionMatrixContext(): Promise<PermissionMatrixContext> {
+export async function createPermissionMatrixContext(
+  logLevel: Settings["LOG_LEVEL"] = "silent",
+): Promise<PermissionMatrixContext> {
   const settings = readSettings({
     NODE_ENV: "test",
     DATABASE_URL: "postgres://localhost/qariaty_test",
     JWT_SECRET: randomBytes(32).toString("hex"),
     BCRYPT_ROUNDS: "10",
-    LOG_LEVEL: "silent",
+    LOG_LEVEL: logLevel,
     GEOCODER_USER_AGENT: "Qariaty-tests (security@example.test)",
   });
   const accounts = new Map<string, Account>();
