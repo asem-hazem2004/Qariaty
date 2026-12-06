@@ -35,7 +35,15 @@ class GeocodeView {
   @ApiProperty() available!: boolean;
   @ApiProperty() attribution!: string;
   @ApiProperty({ type: [CandidateView] }) candidates!: CandidateView[];
-  @ApiPropertyOptional({ enum: ["disabled", "busy", "provider_unavailable"] })
+  @ApiPropertyOptional({
+    enum: [
+      "disabled",
+      "busy",
+      "provider_unavailable",
+      "rate_limited",
+      "invalid_response",
+    ],
+  })
   reason?: string;
 }
 

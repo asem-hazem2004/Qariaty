@@ -1,3 +1,4 @@
+import { Logger } from "@nestjs/common";
 import { z } from "zod";
 import { Settings } from "../../config/settings";
 
@@ -10,7 +11,12 @@ export interface GeocodeResult {
   available: boolean;
   attribution: string;
   candidates: Candidate[];
-  reason?: "disabled" | "busy" | "provider_unavailable";
+  reason?:
+    | "disabled"
+    | "busy"
+    | "provider_unavailable"
+    | "rate_limited"
+    | "invalid_response";
 }
 export interface Geocoder {
   lookup(query: string): Promise<GeocodeResult>;
@@ -22,23 +28,26 @@ const attribution =
 const resultSchema = z
   .array(
     z.object({
-      display_name: z.string(),
+      display_name: z.string().trim().min(1),
       lat: z
         .string()
+        .trim()
         .min(1)
         .transform(Number)
         .pipe(z.number().finite().min(-90).max(90)),
       lon: z
         .string()
+        .trim()
         .min(1)
         .transform(Number)
         .pipe(z.number().finite().min(-180).max(180)),
     }),
   )
   .max(10);
-const retryStatuses = [502, 503, 504];
+const retryStatuses = new Set([408, 500, 502, 503, 504]);
 
 export class Nominatim implements Geocoder {
+  private readonly logger: Pick<Logger, "warn">;
   private readonly cache = new Map<
     string,
     { expiresAt: number; result: GeocodeResult }
@@ -52,21 +61,28 @@ export class Nominatim implements Geocoder {
     private readonly now: () => number = Date.now,
     private readonly wait = (ms: number) =>
       new Promise<void>((resolve) => setTimeout(resolve, ms)),
-  ) {}
+    logger: Pick<Logger, "warn"> = new Logger(Nominatim.name),
+  ) {
+    this.logger = logger;
+  }
 
   lookup(query: string): Promise<GeocodeResult> {
-    const key = query.normalize("NFC").replace(/\s+/g, " ").toLowerCase();
+    const key = query
+      .normalize("NFC")
+      .trim()
+      .replace(/\s+/g, " ")
+      .toLowerCase();
     const cached = this.cache.get(key);
     if (cached && cached.expiresAt > this.now())
       return Promise.resolve(cached.result);
     if (cached) this.cache.delete(key);
-    if (!this.settings.GEOCODER_USER_AGENT)
-      return Promise.resolve(this.unavailable("disabled"));
+    const userAgent = this.settings.GEOCODER_USER_AGENT;
+    if (!userAgent) return Promise.resolve(this.unavailable("disabled"));
     if (this.active?.key === key) return this.active.request;
     if (this.active || this.now() < this.nextRequest)
       return Promise.resolve(this.unavailable("busy"));
 
-    const request = this.fetchCandidates(query)
+    const request = this.fetchCandidates(query, userAgent)
       .then((result) => {
         if (result.available) this.save(key, result);
         return result;
@@ -78,62 +94,151 @@ export class Nominatim implements Geocoder {
     return request;
   }
 
-  private async fetchCandidates(query: string): Promise<GeocodeResult> {
+  private async fetchCandidates(
+    query: string,
+    userAgent: string,
+  ): Promise<GeocodeResult> {
     const url = new URL(this.settings.GEOCODER_URL);
     url.searchParams.set("q", query);
     url.searchParams.set("format", "jsonv2");
     url.searchParams.set("limit", "5");
 
-    try {
-      for (let attempt = 0; attempt < 2; attempt++) {
-        this.nextRequest = this.now() + this.settings.GEOCODER_INTERVAL_MS;
-        const response = await this.request(url, {
+    for (
+      let attempt = 0;
+      attempt <= this.settings.GEOCODER_MAX_RETRIES;
+      attempt++
+    ) {
+      this.nextRequest = Math.max(
+        this.nextRequest,
+        this.now() + this.settings.GEOCODER_INTERVAL_MS,
+      );
+      let response: Response;
+      try {
+        response = await this.request(url, {
           headers: {
-            "User-Agent": this.settings.GEOCODER_USER_AGENT!,
+            "User-Agent": userAgent,
             Accept: "application/json",
           },
           signal: AbortSignal.timeout(this.settings.GEOCODER_TIMEOUT_MS),
           redirect: "error",
         });
-        if (response.ok) {
-          const rows = resultSchema.parse(await response.json());
-          return {
-            available: true,
-            attribution,
-            candidates: rows
-              .slice(0, 5)
-              .map((row) => ({
-                displayName: row.display_name,
-                latitude: row.lat,
-                longitude: row.lon,
-              })),
-          };
+      } catch (error) {
+        const failure = this.requestFailure(error);
+        if (failure.retryable && attempt < this.settings.GEOCODER_MAX_RETRIES) {
+          this.logger.warn(
+            `Nominatim ${failure.kind}; retry ${attempt + 1}/${this.settings.GEOCODER_MAX_RETRIES}`,
+          );
+          await this.waitBeforeRetry(attempt);
+          continue;
         }
-        await response.body?.cancel();
-        const retryAfter = response.headers.get("retry-after");
-        if (response.status === 429 || retryAfter) {
-          this.applyCooldown(retryAfter);
-          break;
-        }
-        if (attempt || !retryStatuses.includes(response.status)) break;
-        await this.wait(Math.max(0, this.nextRequest - this.now()));
+        this.logger.warn(`Nominatim ${failure.kind}; returning unavailable`);
+        return this.unavailable("provider_unavailable");
       }
-    } catch {
-      // Network, timeout, and invalid-provider payloads degrade consistently.
+
+      if (response.status === 429) {
+        this.applyCooldown(response.headers.get("retry-after"));
+        this.logger.warn("Nominatim rate limited the request (HTTP 429)");
+        await this.discard(response);
+        return this.unavailable("rate_limited");
+      }
+
+      if (!response.ok) {
+        const retryAfter = response.headers.get("retry-after");
+        if (retryAfter && retryStatuses.has(response.status)) {
+          this.applyCooldown(retryAfter);
+          this.logger.warn(
+            `Nominatim returned HTTP ${response.status} with Retry-After; cooldown applied`,
+          );
+          await this.discard(response);
+          return this.unavailable("provider_unavailable");
+        }
+
+        await this.discard(response);
+        if (
+          retryStatuses.has(response.status) &&
+          attempt < this.settings.GEOCODER_MAX_RETRIES
+        ) {
+          this.logger.warn(
+            `Nominatim returned HTTP ${response.status}; retry ${attempt + 1}/${this.settings.GEOCODER_MAX_RETRIES}`,
+          );
+          await this.waitBeforeRetry(attempt);
+          continue;
+        }
+        this.logger.warn(
+          `Nominatim returned HTTP ${response.status}; returning unavailable`,
+        );
+        return this.unavailable("provider_unavailable");
+      }
+
+      let payload: unknown;
+      try {
+        payload = await response.json();
+      } catch {
+        this.logger.warn("Nominatim returned malformed JSON");
+        return this.unavailable("invalid_response");
+      }
+      const parsed = resultSchema.safeParse(payload);
+      if (!parsed.success) {
+        this.logger.warn("Nominatim returned an invalid geocoding response");
+        return this.unavailable("invalid_response");
+      }
+      return {
+        available: true,
+        attribution,
+        candidates: parsed.data.slice(0, 5).map((row) => ({
+          displayName: row.display_name,
+          latitude: row.lat,
+          longitude: row.lon,
+        })),
+      };
     }
     return this.unavailable("provider_unavailable");
   }
 
+  private requestFailure(error: unknown): {
+    kind: "network failure" | "request timeout" | "request error";
+    retryable: boolean;
+  } {
+    if (error instanceof TypeError) {
+      return { kind: "network failure", retryable: true };
+    }
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "name" in error &&
+      (error.name === "TimeoutError" || error.name === "AbortError")
+    ) {
+      return { kind: "request timeout", retryable: true };
+    }
+    return { kind: "request error", retryable: false };
+  }
+
+  private async waitBeforeRetry(attempt: number): Promise<void> {
+    const backoff = Math.min(
+      this.settings.GEOCODER_RETRY_MAX_MS,
+      this.settings.GEOCODER_RETRY_BASE_MS * 2 ** attempt,
+    );
+    await this.wait(Math.max(backoff, this.nextRequest - this.now()));
+  }
+
   private applyCooldown(header: string | null): void {
     const now = this.now();
-    const retryAt =
-      header && /^\d+$/.test(header)
-        ? now + Number(header) * 1000
-        : Date.parse(header ?? "");
+    const seconds = header && /^\d+$/.test(header) ? Number(header) : NaN;
+    const retryAt = Number.isFinite(seconds)
+      ? now + seconds * 1000
+      : Date.parse(header ?? "");
     this.nextRequest = Math.max(
       this.nextRequest,
       Number.isFinite(retryAt) ? retryAt : now + 60000,
     );
+  }
+
+  private async discard(response: Response): Promise<void> {
+    try {
+      await response.body?.cancel();
+    } catch {
+      this.logger.warn("Could not discard Nominatim error response body");
+    }
   }
 
   private save(key: string, result: GeocodeResult): void {
