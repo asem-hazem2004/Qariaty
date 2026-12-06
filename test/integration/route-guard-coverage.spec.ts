@@ -1,7 +1,9 @@
 import { INestApplication } from "@nestjs/common";
 import request, { Response } from "supertest";
+import { DataSource } from "typeorm";
 import { createApp } from "../../src/application";
 import { readSettings } from "../../src/config/settings";
+import { DATABASE } from "../../src/database/database";
 
 interface ExpressLayer {
   route?: {
@@ -122,6 +124,9 @@ describe("registered route guard coverage", () => {
       LOG_LEVEL: "silent",
     });
     app = await createApp(settings, false);
+    jest
+      .spyOn(app.get<DataSource>(DATABASE), "query")
+      .mockRejectedValue(new Error("test database unavailable"));
     await app.init();
   });
 
