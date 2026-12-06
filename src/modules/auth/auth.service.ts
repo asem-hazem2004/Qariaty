@@ -84,7 +84,8 @@ export class AuthService {
     return accountView(account);
   }
 
-  async list(query: PageQuery) {
+  async list(actorId: string, query: PageQuery) {
+    await this.requireAdministrator(actorId);
     const [accounts, total] = await this.db
       .getRepository(Account)
       .findAndCount({
@@ -95,7 +96,8 @@ export class AuthService {
     return pageOf(accounts.map(accountView), total, query);
   }
 
-  async create(input: CreateAccountDto): Promise<AccountView> {
+  async create(actorId: string, input: CreateAccountDto): Promise<AccountView> {
+    await this.requireAdministrator(actorId);
     const accounts = this.db.getRepository(Account);
     const passwordHash = await hashPassword(
       input.password,
@@ -122,6 +124,15 @@ export class AuthService {
       }
       throw error;
     }
+  }
+
+  private async requireAdministrator(actorId: string): Promise<void> {
+    const actor = await this.db.getRepository(Account).findOneBy({
+      id: actorId,
+      active: true,
+      role: Role.ADMIN,
+    });
+    if (!actor) throw new ForbiddenException("Administrator account required");
   }
 
   async update(
