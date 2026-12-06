@@ -13,7 +13,7 @@ erDiagram
   VILLAGE ||--o{ KNOWLEDGE_ENTRY : has
   VILLAGE ||--o{ NEARBY_PLACE : describes
   VILLAGE o|--o{ NEARBY_PLACE : identifies
-  VILLAGE ||--o{ AUDIT_EVENT : owns
+  VILLAGE o|--o{ AUDIT_EVENT : scopes
   SOURCE ||--o{ POPULATION : supports
   SOURCE o|--o{ VILLAGE : supports
   SOURCE o|--o{ VILLAGE_NAME : supports
@@ -137,7 +137,7 @@ erDiagram
   }
   AUDIT_EVENT {
     uuid id PK
-    uuid village_id FK
+    uuid village_id FK "nullable for global account/source events"
     uuid actor_id FK
     uuid entity_id
     text resource
@@ -145,6 +145,7 @@ erDiagram
     text reason
     jsonb before
     jsonb after
+    text reason
     timestamptz created_at
   }
 ```
@@ -157,4 +158,4 @@ The provenance and review-metadata constraints are not validated against legacy 
 
 Current names and one overview live on the village. Historical claims and names have independent provenance and review. A categorized knowledge entry shares the same lifecycle across events, cultural heritage, landmarks, economy and facilities. Nearby places can point to an existing village or identify an external locality by name.
 
-A village row lock serializes mutations for one village, including child edits and archival. Version checks prevent stale updates. The data change and audit append commit together. Audit rows are append-only and capture actor, timestamp, required reason and before/after snapshots. Record submissions, edits, reviews and archival require a reason. New records are pending; authorized reviewers can verify or reject pending records, and can reject a verified record when correcting it. Rejections require a reason and record reviewer identity and time. Rejected records must be edited with a reason (which preserves the rejection in audit history and returns the item to pending) before a new verification. Verification rechecks record rules and source existence. Ordinary edits return a previously reviewed item to pending.
+A village row lock serializes mutations for one village, including child edits and archival. Version checks prevent stale updates. The data change and audit append commit together. Audit rows are append-only and capture actor, timestamp, required reason and before/after snapshots. Record submissions, edits, reviews and archival require a reason. New records are pending; authorized reviewers can verify or reject pending records, and can reject a verified record when correcting it. Rejections require a reason and record reviewer identity and time. Rejected records must be edited with a reason (which preserves the rejection in audit history and returns the item to pending) before a new verification. Verification rechecks record rules and source existence. Ordinary edits return a previously reviewed item to pending. Account and citation mutations use the same transaction rule; their global audit events have no village scope. Parent archival suppresses child reads and mutations while preserving audits. A requested review transition requires a citation and a version.

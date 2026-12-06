@@ -10,6 +10,7 @@ The inventory reflects the application source in this checkout, including the ro
 | `src/main.ts`                                | Publishes the raw OpenAPI JSON document.                                                      |
 | `src/modules/auth/access.ts`                 | Defines `@Public`, `@Roles`, the `AccessGuard`, and role groups.                              |
 | `src/modules/auth/auth.controller.ts`        | Login, current-account, and account-management endpoints.                                     |
+| `src/modules/villages/audit.controller.ts`   | Admin-only global account/citation audit-history endpoint.                                    |
 | `src/modules/villages/village.controller.ts` | Village read, write, review, archive, and audit endpoints.                                    |
 | `src/modules/villages/child.controller.ts`   | Shared lifecycle endpoints for names, population, entries, and nearby places.                 |
 | `src/modules/sources/source.module.ts`       | Citation read and create endpoints.                                                           |
@@ -35,6 +36,7 @@ The table lists the public and protected routes. The child-resource rows each ex
 | GET    | `/api/v1/accounts`                                  | Protected | ADMIN                   | `@Roles(Role.ADMIN)` on `AccountController`                               |
 | POST   | `/api/v1/accounts`                                  | Protected | ADMIN                   | `@Roles(Role.ADMIN)` on `AccountController`                               |
 | PATCH  | `/api/v1/accounts/:id`                              | Protected | ADMIN                   | `@Roles(Role.ADMIN)` on `AccountController`; service prevents self-change |
+| GET    | `/api/v1/audit`                                     | Protected | ADMIN                   | `@Roles(Role.ADMIN)` on `AuditController`; global events only             |
 | GET    | `/api/v1/villages`                                  | Protected | All authenticated roles | Global `AccessGuard`                                                      |
 | GET    | `/api/v1/villages/:villageId`                       | Protected | All authenticated roles | Global `AccessGuard`                                                      |
 | POST   | `/api/v1/villages`                                  | Protected | ADMIN, EDITOR           | `@Roles(...writers)`                                                      |
@@ -53,7 +55,7 @@ The table lists the public and protected routes. The child-resource rows each ex
 | POST   | `/api/v1/sources`                                   | Protected | ADMIN, EDITOR           | `@Roles(...writers)`                                                      |
 | GET    | `/api/v1/geocoding/candidates`                      | Protected | ADMIN, EDITOR           | `@Roles(...writers)` on controller                                        |
 
-This represents 42 registered routes: 39 protected and three explicitly public. The child-resource patterns account for 24 routes.
+This represents 43 registered routes: 40 protected and three explicitly public. The child-resource patterns account for 24 routes.
 
 ## Configuration and verification
 

@@ -9,6 +9,7 @@ The role expectations below follow [01-role-action-matrix.md](./01-role-action-m
 | Read village and child-resource lists/details        | ALLOW | ALLOW  | ALLOW    | ALLOW  | All returned 2xx and reached the read effect                      |
 | Read citation lists/details                          | ALLOW | ALLOW  | ALLOW    | ALLOW  | All returned 2xx and reached the read effect                      |
 | Read village audit history                           | ALLOW | DENY   | ALLOW    | DENY   | Denied roles received 403 with no service effect                  |
+| Read global account/citation audit history           | ALLOW | DENY   | DENY     | DENY   | Only Admin reads global audit records                             |
 | Create/edit villages, child resources, and citations | ALLOW | ALLOW  | DENY     | DENY   | Writers returned 2xx; other roles received 403 without changes    |
 | Look up geocoding candidates                         | ALLOW | ALLOW  | DENY     | DENY   | Writers reached the mocked provider; other roles received 403     |
 | Review/reject villages and child resources           | ALLOW | DENY   | ALLOW    | DENY   | Reviewers returned 2xx; other roles received 403 without changes  |
@@ -17,7 +18,7 @@ The role expectations below follow [01-role-action-matrix.md](./01-role-action-m
 
 ## Test evidence
 
-[permission-matrix.spec.ts](../../../test/integration/permission-matrix.spec.ts) runs a table of 39 route actions against all four roles: 96 allowed cells and 60 denied cells. It includes the authenticated-account endpoint and uses real login tokens and the real global `AccessGuard`, with isolated in-memory account/source repositories and a mocked geocoding provider. It does not contact a database or external geocoding service.
+[permission-matrix.spec.ts](../../../test/integration/permission-matrix.spec.ts) runs a table of 40 route actions against all four roles: 97 allowed cells and 63 denied cells. It includes the authenticated-account endpoint and uses real login tokens and the real global `AccessGuard`, with isolated in-memory account/source repositories and a mocked geocoding provider. It does not contact a database or external geocoding service.
 
 Every allowed cell asserts a 2xx response and the expected operation effect. Every denied cell asserts the standard 403 response (`statusCode`, `code`, `message`, and `requestId`), an unchanged in-memory row/effect snapshot, and no protected source content in the response. Coverage includes each child-resource controller's list, detail, create, edit, review, and archive routes.
 
