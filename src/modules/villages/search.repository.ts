@@ -73,6 +73,6 @@ export class VillageSearchRepository {
         void _total;
         return village;
       });
-    return pageOf(items, rows[0].total, query);
+    return pageOf(items, rows[0]?.total ?? 0, query);
   }
 }
