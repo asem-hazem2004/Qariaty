@@ -98,11 +98,19 @@ Database constraints provide additional protection against duplicate and conflic
 
 Tracked records use three review statuses:
 
+<<<<<<< HEAD
 | Status     | Description                                      |
 | ---------- | ------------------------------------------------ |
 | `PENDING`  | Information is submitted and waiting for review. |
 | `VERIFIED` | Information has been reviewed and accepted.      |
 | `REJECTED` | Information has been reviewed and rejected.      |
+=======
+| Status | Description |
+|---|---|
+| `PENDING` | Information is submitted and waiting for review. |
+| `VERIFIED` | Information has been reviewed and accepted. |
+| `REJECTED` | Information has been reviewed and rejected. |
+>>>>>>> origin/zyan_branch
 
 Workflow rules:
 
@@ -152,6 +160,7 @@ Record changes and audit events are handled within database transactions.
 
 ### Part 1 Main Files
 
+<<<<<<< HEAD
 | File                                                | Responsibility                                              |
 | --------------------------------------------------- | ----------------------------------------------------------- |
 | `src/modules/sources/source.module.ts`              | Source creation, retrieval, and validation                  |
@@ -160,6 +169,16 @@ Record changes and audit events are handled within database transactions.
 | `src/modules/villages/village.dto.ts`               | Request validation                                          |
 | `database/migrations/1740000002000-data-quality.ts` | Data-quality database constraints                           |
 | `database/migrations/1740000003000-review-audit.ts` | Review metadata and audit controls                          |
+=======
+| File | Responsibility |
+|---|---|
+| `src/modules/sources/source.module.ts` | Source creation, retrieval, and validation |
+| `src/modules/villages/rules.ts` | Data validation and review rules |
+| `src/modules/villages/tracked-store.ts` | Record management, versioning, conflicts, and audit history |
+| `src/modules/villages/village.dto.ts` | Request validation |
+| `database/migrations/1740000002000-data-quality.ts` | Data-quality database constraints |
+| `database/migrations/1740000003000-review-audit.ts` | Review metadata and audit controls |
+>>>>>>> origin/zyan_branch
 
 ### Part 1 Tests
 
@@ -235,11 +254,19 @@ Retryable failures include:
 
 Retry configuration:
 
+<<<<<<< HEAD
 | Variable                 | Default | Description            |
 | ------------------------ | ------: | ---------------------- |
 | `GEOCODER_MAX_RETRIES`   |     `2` | Maximum retry attempts |
 | `GEOCODER_RETRY_BASE_MS` |  `1200` | Initial retry delay    |
 | `GEOCODER_RETRY_MAX_MS`  | `10000` | Maximum retry delay    |
+=======
+| Variable | Default | Description |
+|---|---:|---|
+| `GEOCODER_MAX_RETRIES` | `2` | Maximum retry attempts |
+| `GEOCODER_RETRY_BASE_MS` | `1200` | Initial retry delay |
+| `GEOCODER_RETRY_MAX_MS` | `10000` | Maximum retry delay |
+>>>>>>> origin/zyan_branch
 
 The retry delay increases exponentially and is capped by the configured maximum.
 
@@ -268,10 +295,17 @@ The geocoding adapter uses an in-memory cache to reduce unnecessary external req
 
 Configuration:
 
+<<<<<<< HEAD
 | Variable                     | Default | Description           |
 | ---------------------------- | ------: | --------------------- |
 | `GEOCODER_CACHE_TTL_SECONDS` | `86400` | Cache lifetime        |
 | `GEOCODER_CACHE_SIZE`        |   `500` | Maximum cache entries |
+=======
+| Variable | Default | Description |
+|---|---:|---|
+| `GEOCODER_CACHE_TTL_SECONDS` | `86400` | Cache lifetime |
+| `GEOCODER_CACHE_SIZE` | `500` | Maximum cache entries |
+>>>>>>> origin/zyan_branch
 
 Cache behavior:
 
@@ -305,6 +339,7 @@ The integration handles provider failures without crashing the application.
 
 Possible response reasons include:
 
+<<<<<<< HEAD
 | Reason                 | Description                                                            |
 | ---------------------- | ---------------------------------------------------------------------- |
 | `disabled`             | Geocoding is disabled because no identifying User-Agent is configured. |
@@ -312,6 +347,15 @@ Possible response reasons include:
 | `provider_unavailable` | The provider or network request failed.                                |
 | `rate_limited`         | Nominatim returned HTTP 429.                                           |
 | `invalid_response`     | The provider returned invalid data.                                    |
+=======
+| Reason | Description |
+|---|---|
+| `disabled` | Geocoding is disabled because no identifying User-Agent is configured. |
+| `busy` | Another request is active or the request interval has not elapsed. |
+| `provider_unavailable` | The provider or network request failed. |
+| `rate_limited` | Nominatim returned HTTP 429. |
+| `invalid_response` | The provider returned invalid data. |
+>>>>>>> origin/zyan_branch
 
 The adapter returns a controlled response containing an availability status, attribution, candidate list, and failure reason when applicable.
 
@@ -454,6 +498,7 @@ The API uses the `/api/v1` prefix.
 
 # Available Commands
 
+<<<<<<< HEAD
 | Command                    | Description                       |
 | -------------------------- | --------------------------------- |
 | `npm ci`                   | Install dependencies              |
@@ -470,6 +515,24 @@ The API uses the `/api/v1` prefix.
 | `npm run db:seed`          | Seed the database                 |
 | `npm run db:bootstrap`     | Bootstrap the database            |
 | `npm run api:export`       | Export the OpenAPI specification  |
+=======
+| Command | Description |
+|---|---|
+| `npm ci` | Install dependencies |
+| `npm run build` | Compile TypeScript |
+| `npm start` | Start the compiled application |
+| `npm run dev` | Run the application in watch mode |
+| `npm run typecheck` | Check TypeScript types |
+| `npm run lint` | Run ESLint |
+| `npm test` | Run all Jest tests |
+| `npm run test:unit` | Run unit tests |
+| `npm run test:integration` | Run integration tests |
+| `npm run coverage` | Generate test coverage |
+| `npm run db:migrate` | Run database migrations |
+| `npm run db:seed` | Seed the database |
+| `npm run db:bootstrap` | Bootstrap the database |
+| `npm run api:export` | Export the OpenAPI specification |
+>>>>>>> origin/zyan_branch
 
 ---
 
@@ -512,12 +575,16 @@ Additional documentation is available in:
 
 - `docs/architecture/design.md` – System architecture and Nominatim integration design.
 - `docs/database/model.md` – Database model documentation.
+<<<<<<< HEAD
 - `docs/security/SECURITY_REVIEW.md` – Consolidated security review.
 - `docs/security/AUTHN_AUTHZ.md` – Authentication and authorization guide.
+=======
+>>>>>>> origin/zyan_branch
 - `.env.example` – Environment configuration reference.
 
 # Deliverables Summary
 
+<<<<<<< HEAD
 | Assignment Part | Deliverables                                        |
 | --------------- | --------------------------------------------------- |
 | Part 1          | Improved data-quality workflow                      |
@@ -532,6 +599,22 @@ Additional documentation is available in:
 | Part 2          | Caching strategy                                    |
 | Part 2          | External API failure-handling tests                 |
 | Part 2          | Integration architecture documentation              |
+=======
+| Assignment Part | Deliverables |
+|---|---|
+| Part 1 | Improved data-quality workflow |
+| Part 1 | Source and reference validation |
+| Part 1 | Conflict-resolution rules |
+| Part 1 | Review workflow (`PENDING`, `VERIFIED`, `REJECTED`) |
+| Part 1 | Protection against conflicting updates |
+| Part 1 | Automated unit tests |
+| Part 2 | Reliable Nominatim geocoding integration |
+| Part 2 | Timeout and retry handling |
+| Part 2 | Rate-limit handling |
+| Part 2 | Caching strategy |
+| Part 2 | External API failure-handling tests |
+| Part 2 | Integration architecture documentation |
+>>>>>>> origin/zyan_branch
 
 ## Conclusion
 
