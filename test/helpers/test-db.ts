@@ -39,10 +39,23 @@ export async function connectTestDatabase(
 /** Removes all application rows while preserving the schema. */
 export async function truncateTestDatabase(database: DataSource): Promise<void> {
   if (!database.isInitialized) return;
-  const tableNames = database.entityMetadatas.map(
-    (metadata) => `"${metadata.tableName}"`,
-  );
-  await database.query("TRUNCATE TABLE " + tableNames.join(", ") + " CASCADE");
+  await database.transaction(async (manager) => {
+    await manager.query(
+      "ALTER TABLE audit_event DISABLE TRIGGER audit_event_append_only",
+    );
+    await manager.query(
+      "ALTER TABLE audit_event DISABLE TRIGGER audit_event_no_truncate",
+    );
+    await manager.query(
+      "TRUNCATE TABLE audit_event, nearby_place, knowledge_entry, population, village_name, village, source, account RESTART IDENTITY CASCADE",
+    );
+    await manager.query(
+      "ALTER TABLE audit_event ENABLE TRIGGER audit_event_append_only",
+    );
+    await manager.query(
+      "ALTER TABLE audit_event ENABLE TRIGGER audit_event_no_truncate",
+    );
+  });
 }
 
 /** Closes a test database connection. */
