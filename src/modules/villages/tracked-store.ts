@@ -14,7 +14,7 @@ import {
   IsNull,
   Repository,
 } from "typeorm";
-import { offset, PageQuery, pageOf } from "../../common/http";
+import { offset, Page, PageQuery, pageOf } from "../../common/http";
 import { DATABASE } from "../../database/database";
 import {
   AuditAction,
@@ -115,11 +115,12 @@ const conflicts: Record<string, string> = {
 export class TrackedStore {
   constructor(@Inject(DATABASE) private readonly db: DataSource) {}
 
+  /** Lists active child records in a repeatable-read page. */
   async list<T extends VillageChild>(
     resource: TrackedResource<T>,
     villageId: string,
     query: PageQuery,
-  ) {
+  ): Promise<Page<T>> {
     return this.db.transaction("REPEATABLE READ", async (manager) => {
       await this.requireVillage(manager, villageId);
       const where = {
@@ -142,6 +143,7 @@ export class TrackedStore {
     });
   }
 
+  /** Retrieves an active village or one of its active child records. */
   async get<T extends RecordEntity>(
     resource: TrackedResource<T>,
     villageId: string,
@@ -159,7 +161,8 @@ export class TrackedStore {
     });
   }
 
-  async audit(villageId: string, query: PageQuery) {
+  /** Lists a village's audit history in newest-first order. */
+  async audit(villageId: string, query: PageQuery): Promise<Page<AuditEvent>> {
     return this.db.transaction("REPEATABLE READ", async (manager) => {
       if (!(await manager.getRepository(Village).existsBy({ id: villageId }))) {
         throw new NotFoundException("Village not found");
@@ -176,7 +179,8 @@ export class TrackedStore {
     });
   }
 
-  async adminAudit(query: PageQuery) {
+  /** Lists global audit events in newest-first order. */
+  async adminAudit(query: PageQuery): Promise<Page<AuditEvent>> {
     return this.db.transaction("REPEATABLE READ", async (manager) => {
       const [records, total] = await manager
         .getRepository(AuditEvent)
@@ -190,6 +194,7 @@ export class TrackedStore {
     });
   }
 
+  /** Creates a tracked record and its audit event atomically. */
   create<T extends RecordEntity>(
     resource: TrackedResource<T>,
     actorId: string,
@@ -222,6 +227,7 @@ export class TrackedStore {
     });
   }
 
+  /** Updates a tracked record and resets its review state. */
   update<T extends RecordEntity>(
     resource: TrackedResource<T>,
     actorId: string,
@@ -254,6 +260,7 @@ export class TrackedStore {
     );
   }
 
+  /** Reviews a tracked record and persists its review metadata atomically. */
   review<T extends RecordEntity>(
     resource: TrackedResource<T>,
     actorId: string,
@@ -286,6 +293,7 @@ export class TrackedStore {
     );
   }
 
+  /** Soft-archives a tracked record and records the change. */
   async archive<T extends RecordEntity>(
     resource: TrackedResource<T>,
     actorId: string,
@@ -353,7 +361,7 @@ export class TrackedStore {
     resource: TrackedResource<T>,
     record: T,
     manager: EntityManager,
-  ) {
+  ): Promise<void> {
     const requiresSource =
       record instanceof Population ||
       (record instanceof Village &&
@@ -394,7 +402,7 @@ export class TrackedStore {
     repository: Repository<T>,
     villageId: string,
     id: string,
-  ) {
+  ): Promise<T> {
     const record = await repository.findOneBy({
       id,
       villageId,
@@ -413,7 +421,7 @@ export class TrackedStore {
     before: object | null,
     after: RecordEntity,
     reason: string,
-  ) {
+  ): Promise<void> {
     await manager.getRepository(AuditEvent).insert({
       villageId,
       actorId,

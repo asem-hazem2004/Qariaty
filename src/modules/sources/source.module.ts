@@ -34,7 +34,14 @@ import {
   ValidatorConstraintInterface,
 } from "class-validator";
 import { DataSource, EntityManager } from "typeorm";
-import { ApiErrors, offset, PageQuery, pageOf, Trim } from "../../common/http";
+import {
+  ApiErrors,
+  offset,
+  Page,
+  PageQuery,
+  pageOf,
+  Trim,
+} from "../../common/http";
 import { ApiPage, Operation } from "../../common/openapi";
 import { DATABASE } from "../../database/database";
 import { AuditEvent, Source, SourceType } from "../../database/models";
@@ -215,7 +222,8 @@ export class SourceView extends SourceInput {
 export class SourceService {
   constructor(@Inject(DATABASE) private readonly db: DataSource) {}
 
-  async list(query: PageQuery) {
+  /** Lists sources with deterministic newest-first pagination. */
+  async list(query: PageQuery): Promise<Page<Source>> {
     const [items, total] = await this.db.getRepository(Source).findAndCount({
       order: { createdAt: "DESC", id: "DESC" },
       skip: offset(query),
@@ -224,13 +232,15 @@ export class SourceService {
     return pageOf(items, total, query);
   }
 
-  async get(id: string) {
+  /** Retrieves a source by its identifier. */
+  async get(id: string): Promise<Source> {
     const source = await this.db.getRepository(Source).findOneBy({ id });
     if (!source) throw new NotFoundException("Source not found");
     return source;
   }
 
-  create(actorId: string, input: SourceInput) {
+  /** Creates a source and its audit record in one transaction. */
+  create(actorId: string, input: SourceInput): Promise<Source> {
     return this.db.transaction(async (manager: EntityManager) => {
       const repository = manager.getRepository(Source);
       const source = await repository.save(repository.create(input));

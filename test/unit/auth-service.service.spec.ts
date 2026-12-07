@@ -40,13 +40,20 @@ function service(
     getRepository: jest.fn().mockReturnValue(accountRepository),
     transaction: jest.fn(
       async (operation: (value: EntityManager) => Promise<unknown>) =>
-        operation(manager ?? ({
-          getRepository: jest.fn().mockReturnValue(accountRepository),
-          query: jest.fn(),
-        } as unknown as EntityManager)),
+        operation(
+          manager ??
+            ({
+              getRepository: jest.fn().mockReturnValue(accountRepository),
+              query: jest.fn(),
+            } as unknown as EntityManager),
+        ),
     ),
   } as unknown as DataSource;
-  return new AuthService(db, new JwtService({ secret: settings.JWT_SECRET }), settings);
+  return new AuthService(
+    db,
+    new JwtService({ secret: settings.JWT_SECRET }),
+    settings,
+  );
 }
 
 describe("AuthService", () => {
@@ -60,14 +67,18 @@ describe("AuthService", () => {
         findAndCount: jest.fn().mockResolvedValue([[admin], 1]),
       });
 
-      await expect(service(repository).list(admin.id, new PageQuery())).resolves.toMatchObject({
+      await expect(
+        service(repository).list(admin.id, new PageQuery()),
+      ).resolves.toMatchObject({
         items: [{ id: admin.id, role: Role.ADMIN }],
         total: 1,
       });
-      expect(repository.findAndCount).toHaveBeenCalledWith(expect.objectContaining({
-        skip: 0,
-        take: 20,
-      }));
+      expect(repository.findAndCount).toHaveBeenCalledWith(
+        expect.objectContaining({
+          skip: 0,
+          take: 20,
+        }),
+      );
     });
 
     it("should reject non-administrators", async () => {
@@ -98,45 +109,63 @@ describe("AuthService", () => {
     it("should reject updating the administrator's own role or active state", async () => {
       const id = randomUUID();
       await expect(
-        service(createMockRepository<Account>()).update(id, id, { role: Role.VIEWER }),
+        service(createMockRepository<Account>()).update(id, id, {
+          role: Role.VIEWER,
+        }),
       ).rejects.toBeInstanceOf(ForbiddenException);
     });
 
     it("should reject an empty update", async () => {
       await expect(
-        service(createMockRepository<Account>()).update(randomUUID(), randomUUID(), {}),
+        service(createMockRepository<Account>()).update(
+          randomUUID(),
+          randomUUID(),
+          {},
+        ),
       ).rejects.toBeInstanceOf(BadRequestException);
     });
 
     it("should update a target account and write an audit event", async () => {
-      const target = account({ role: Role.VIEWER, email: "target@example.test" });
+      const target = account({
+        role: Role.VIEWER,
+        email: "target@example.test",
+      });
       const repository = createMockRepository<Account>({
-        findOneBy: jest.fn()
+        findOneBy: jest
+          .fn()
           .mockResolvedValueOnce(account())
           .mockResolvedValueOnce(target),
-        merge: jest.fn((value: Account, fields: Partial<Account>) => Object.assign(value, fields)),
+        merge: jest.fn((value: Account, fields: Partial<Account>) =>
+          Object.assign(value, fields),
+        ),
         save: jest.fn().mockImplementation(async (value: Account) => value),
       });
       const auditInsert = jest.fn().mockResolvedValue({});
       const manager = {
         query: jest.fn().mockResolvedValue([]),
         getRepository: jest.fn((model: unknown) =>
-          model === Account ? repository : { insert: auditInsert }),
+          model === Account ? repository : { insert: auditInsert },
+        ),
       } as unknown as EntityManager;
 
       await expect(
-        service(repository, manager).update(randomUUID(), target.id, { role: Role.EDITOR }),
+        service(repository, manager).update(randomUUID(), target.id, {
+          role: Role.EDITOR,
+        }),
       ).resolves.toMatchObject({ id: target.id, role: Role.EDITOR });
       expect(repository.save).toHaveBeenCalledTimes(1);
-      expect(auditInsert).toHaveBeenCalledWith(expect.objectContaining({
-        resource: "account",
-        action: "UPDATE",
-      }));
+      expect(auditInsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          resource: "account",
+          action: "UPDATE",
+        }),
+      );
     });
 
     it("should throw NotFoundException when target account is missing", async () => {
       const repository = createMockRepository<Account>({
-        findOneBy: jest.fn()
+        findOneBy: jest
+          .fn()
           .mockResolvedValueOnce(account())
           .mockResolvedValueOnce(null),
       });
@@ -146,7 +175,9 @@ describe("AuthService", () => {
       } as unknown as EntityManager;
 
       await expect(
-        service(repository, manager).update(randomUUID(), randomUUID(), { active: false }),
+        service(repository, manager).update(randomUUID(), randomUUID(), {
+          active: false,
+        }),
       ).rejects.toBeInstanceOf(NotFoundException);
     });
   });

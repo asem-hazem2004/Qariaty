@@ -11,9 +11,10 @@ import { JwtService } from "@nestjs/jwt";
 import * as bcrypt from "bcrypt";
 import { randomBytes } from "node:crypto";
 import { DataSource } from "typeorm";
-import { PageQuery, offset, pageOf } from "../../common/http";
+import { Page, PageQuery, offset, pageOf } from "../../common/http";
 import { SETTINGS, Settings } from "../../config/settings";
 import { DATABASE } from "../../database/database";
+import { ACCOUNT_MANAGEMENT_LOCK_ID } from "../../database/locks";
 import { Account, AuditEvent, Role } from "../../database/models";
 import {
   AccountView,
@@ -47,7 +48,10 @@ export class AuthService {
     );
   }
 
-  async login(input: LoginDto) {
+  /** Verifies credentials and returns a signed bearer token. */
+  async login(
+    input: LoginDto,
+  ): Promise<{ accessToken: string; tokenType: "Bearer"; expiresIn: number }> {
     validatePassword(input.password);
     const account = await this.db
       .getRepository(Account)
@@ -68,6 +72,7 @@ export class AuthService {
     };
   }
 
+  /** Validates a bearer token and loads its active account. */
   async authenticate(token: string): Promise<AccountView> {
     let subject: string;
     try {
@@ -88,7 +93,8 @@ export class AuthService {
     return accountView(account);
   }
 
-  async list(actorId: string, query: PageQuery) {
+  /** Lists accounts for an administrator in deterministic email order. */
+  async list(actorId: string, query: PageQuery): Promise<Page<AccountView>> {
     await this.requireAdministrator(actorId);
     const [accounts, total] = await this.db
       .getRepository(Account)
@@ -100,6 +106,7 @@ export class AuthService {
     return pageOf(accounts.map(accountView), total, query);
   }
 
+  /** Creates an account and its audit event in one transaction. */
   async create(actorId: string, input: CreateAccountDto): Promise<AccountView> {
     const passwordHash = await hashPassword(
       input.password,
@@ -107,7 +114,9 @@ export class AuthService {
     );
     try {
       const account = await this.db.transaction(async (manager) => {
-        await manager.query("SELECT pg_advisory_xact_lock(671102)");
+        await manager.query("SELECT pg_advisory_xact_lock($1)", [
+          ACCOUNT_MANAGEMENT_LOCK_ID,
+        ]);
         const accounts = manager.getRepository(Account);
         const actor = await accounts.findOneBy({
           id: actorId,
@@ -159,6 +168,7 @@ export class AuthService {
     if (!actor) throw new ForbiddenException("Administrator account required");
   }
 
+  /** Updates another account and records the change atomically. */
   async update(
     actorId: string,
     targetId: string,
@@ -172,7 +182,9 @@ export class AuthService {
       throw new BadRequestException("Provide a role or active state");
     return this.db.transaction(async (manager) => {
       // Serialize account management and recheck the actor so concurrent admins cannot lock each other out.
-      await manager.query("SELECT pg_advisory_xact_lock(671102)");
+      await manager.query("SELECT pg_advisory_xact_lock($1)", [
+        ACCOUNT_MANAGEMENT_LOCK_ID,
+      ]);
       const accounts = manager.getRepository(Account);
       const actor = await accounts.findOneBy({
         id: actorId,

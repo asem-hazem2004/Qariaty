@@ -4,7 +4,14 @@ import request from "supertest";
 import { DataSource } from "typeorm";
 import { createApp } from "../../src/application";
 import { readSettings } from "../../src/config/settings";
-import { Account, Population, Role, Source, Status, Village } from "../../src/database/models";
+import {
+  Account,
+  Population,
+  Role,
+  Source,
+  Status,
+  Village,
+} from "../../src/database/models";
 import { hashPassword } from "../../src/modules/auth/credentials";
 import {
   closeTestDatabase,
@@ -65,21 +72,27 @@ describe("Village CRUD integration", () => {
   it("creates a Unicode village and persists timestamps and values", async () => {
     const response = await createVillage().expect(201);
 
-    expect(response.body).toEqual(expect.objectContaining({
-      slug: "jifna-village",
-      nameAr: "جفنا",
-      nameEn: "Jifna",
-      governorate: "Ramallah",
-      version: 1,
-    }));
+    expect(response.body).toEqual(
+      expect.objectContaining({
+        slug: "jifna-village",
+        nameAr: "جفنا",
+        nameEn: "Jifna",
+        governorate: "Ramallah",
+        version: 1,
+      }),
+    );
     expect(response.body).not.toHaveProperty("password");
 
-    const row = await database.getRepository(Village).findOneBy({ id: response.body.id });
-    expect(row).toEqual(expect.objectContaining({
-      nameAr: "جفنا",
-      nameEn: "Jifna",
-      governorate: "Ramallah",
-    }));
+    const row = await database
+      .getRepository(Village)
+      .findOneBy({ id: response.body.id });
+    expect(row).toEqual(
+      expect.objectContaining({
+        nameAr: "جفنا",
+        nameEn: "Jifna",
+        governorate: "Ramallah",
+      }),
+    );
     expect(row?.createdAt).toBeInstanceOf(Date);
     expect(row?.updatedAt).toBeInstanceOf(Date);
   });
@@ -96,7 +109,12 @@ describe("Village CRUD integration", () => {
     await request(app.getHttpServer())
       .post("/api/v1/villages")
       .set("Authorization", `Bearer ${token}`)
-      .send({ slug: "INVALID SLUG", nameAr: "جفنا", governorate: "Ramallah", reason: "Invalid" })
+      .send({
+        slug: "INVALID SLUG",
+        nameAr: "جفنا",
+        governorate: "Ramallah",
+        reason: "Invalid",
+      })
       .expect(400);
     await request(app.getHttpServer())
       .get("/api/v1/villages/not-a-uuid")
@@ -113,7 +131,9 @@ describe("Village CRUD integration", () => {
       .set("Authorization", `Bearer ${token}`)
       .query({ page: 1, limit: 1, governorate: "Ramallah", sort: "slug" })
       .expect(200);
-    expect(page.body).toEqual(expect.objectContaining({ page: 1, limit: 1, total: 2 }));
+    expect(page.body).toEqual(
+      expect.objectContaining({ page: 1, limit: 1, total: 2 }),
+    );
     expect(page.body.items).toHaveLength(1);
 
     const empty = await request(app.getHttpServer())
@@ -121,7 +141,9 @@ describe("Village CRUD integration", () => {
       .set("Authorization", `Bearer ${token}`)
       .query({ q: "No such village", page: 1, limit: 20 })
       .expect(200);
-    expect(empty.body).toEqual(expect.objectContaining({ items: [], total: 0 }));
+    expect(empty.body).toEqual(
+      expect.objectContaining({ items: [], total: 0 }),
+    );
   });
 
   it("gets found and missing villages", async () => {
@@ -138,24 +160,36 @@ describe("Village CRUD integration", () => {
 
   it("partially updates a village while preserving immutable slug and unchanged fields", async () => {
     const created = await createVillage("patch-village").expect(201);
-    const before = await database.getRepository(Village).findOneByOrFail({ id: created.body.id });
+    const before = await database
+      .getRepository(Village)
+      .findOneByOrFail({ id: created.body.id });
 
     const updated = await request(app.getHttpServer())
       .patch(`/api/v1/villages/${created.body.id}`)
       .set("Authorization", `Bearer ${token}`)
-      .send({ version: before.version, reason: "Update village name", nameEn: "Jifna Updated" })
+      .send({
+        version: before.version,
+        reason: "Update village name",
+        nameEn: "Jifna Updated",
+      })
       .expect(200);
 
-    const row = await database.getRepository(Village).findOneByOrFail({ id: created.body.id });
-    expect(updated.body).toEqual(expect.objectContaining({
-      nameEn: "Jifna Updated",
-      slug: "patch-village",
-      nameAr: "جفنا",
-      version: 2,
-    }));
+    const row = await database
+      .getRepository(Village)
+      .findOneByOrFail({ id: created.body.id });
+    expect(updated.body).toEqual(
+      expect.objectContaining({
+        nameEn: "Jifna Updated",
+        slug: "patch-village",
+        nameAr: "جفنا",
+        version: 2,
+      }),
+    );
     expect(row.slug).toBe("patch-village");
     expect(row.nameAr).toBe("جفنا");
-    expect(row.updatedAt.getTime()).toBeGreaterThanOrEqual(before.updatedAt.getTime());
+    expect(row.updatedAt.getTime()).toBeGreaterThanOrEqual(
+      before.updatedAt.getTime(),
+    );
   });
 
   it("returns 404 when updating or archiving a missing village", async () => {
@@ -203,7 +237,9 @@ describe("Village CRUD integration", () => {
       .set("Authorization", `Bearer ${token}`)
       .expect(404);
 
-    const row = await database.getRepository(Village).findOneByOrFail({ id: created.body.id });
+    const row = await database
+      .getRepository(Village)
+      .findOneByOrFail({ id: created.body.id });
     expect(row.archivedAt).toBeInstanceOf(Date);
   });
 });

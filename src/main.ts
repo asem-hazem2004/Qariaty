@@ -34,5 +34,4 @@ main().catch((error) => {
         : "Application could not initialize",
   });
   process.exitCode = 1;
-  //asd
 });

@@ -1,6 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { DataSource } from "typeorm";
-import { offset, pageOf } from "../../common/http";
+import { offset, Page, pageOf } from "../../common/http";
 import { DATABASE } from "../../database/database";
 import { VillageQuery, VillageSort, VillageView } from "./village.dto";
 
@@ -22,7 +22,8 @@ const projection = `
 export class VillageSearchRepository {
   constructor(@Inject(DATABASE) private readonly db: DataSource) {}
 
-  build(query: VillageQuery) {
+  /** Builds a parameterized query with an allow-listed sort clause. */
+  build(query: VillageQuery): { sql: string; values: (string | number)[] } {
     const values: (string | number)[] = [];
     const bind = (value: string | number) => "$" + values.push(value);
     const conditions = ["v.archived_at IS NULL"];
@@ -61,7 +62,8 @@ export class VillageSearchRepository {
     return { sql, values };
   }
 
-  async list(query: VillageQuery) {
+  /** Executes a search and returns a stable page with its total match count. */
+  async list(query: VillageQuery): Promise<Page<VillageView>> {
     const { sql, values } = this.build(query);
     const rows: (VillageView & { total: number })[] = await this.db.query(
       sql,

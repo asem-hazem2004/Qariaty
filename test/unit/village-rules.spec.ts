@@ -60,10 +60,7 @@ describe("village validation rules", () => {
       }),
     ).toThrow(BadRequestException);
     expect(() =>
-      checkVersion(
-        { version: 2 } as Parameters<typeof checkVersion>[0],
-        1,
-      ),
+      checkVersion({ version: 2 } as Parameters<typeof checkVersion>[0], 1),
     ).toThrow(ConflictException);
   });
 

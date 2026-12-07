@@ -14,7 +14,6 @@ import { createAuthUser } from "../helpers/auth.helper";
 import {
   Account,
   AuditEvent,
-  Category,
   KnowledgeEntry,
   NameKind,
   NearbyPlace,

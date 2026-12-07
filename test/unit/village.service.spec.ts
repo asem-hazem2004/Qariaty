@@ -6,7 +6,11 @@ import {
 import { DataSource, EntityManager, Repository } from "typeorm";
 import { AuditEvent, Status, Village } from "../../src/database/models";
 import { createVillage } from "../helpers/factories";
-import { populations, villages, TrackedStore } from "../../src/modules/villages/tracked-store";
+import {
+  populations,
+  villages,
+  TrackedStore,
+} from "../../src/modules/villages/tracked-store";
 
 function mockStore(records: {
   village?: Village | null;
@@ -16,10 +20,16 @@ function mockStore(records: {
   const repository = {
     findOne: jest.fn().mockResolvedValue(village),
     findOneBy: jest.fn().mockResolvedValue(village),
-    findAndCount: jest.fn().mockResolvedValue(village ? [[village], 1] : [[], 0]),
+    findAndCount: jest
+      .fn()
+      .mockResolvedValue(village ? [[village], 1] : [[], 0]),
     existsBy: jest.fn().mockResolvedValue(true),
-    create: jest.fn((input: Partial<Village>) => Object.assign(createVillage(), input)),
-    merge: jest.fn((target: Village, input: Partial<Village>) => Object.assign(target, input)),
+    create: jest.fn((input: Partial<Village>) =>
+      Object.assign(createVillage(), input),
+    ),
+    merge: jest.fn((target: Village, input: Partial<Village>) =>
+      Object.assign(target, input),
+    ),
     save: jest.fn().mockImplementation(async (input: Village) => {
       if (records.saveError) throw records.saveError;
       return input;
@@ -34,9 +44,10 @@ function mockStore(records: {
     query: jest.fn().mockResolvedValue([]),
   } as unknown as EntityManager;
   const db = {
-    transaction: jest.fn(
-      async (...args: unknown[]) =>
-        (args[args.length - 1] as (value: EntityManager) => Promise<unknown>)(manager),
+    transaction: jest.fn(async (...args: unknown[]) =>
+      (args[args.length - 1] as (value: EntityManager) => Promise<unknown>)(
+        manager,
+      ),
     ),
   } as unknown as DataSource;
   return { store: new TrackedStore(db), repository, db };
@@ -98,12 +109,15 @@ describe("VillageService", () => {
       const village = createVillage();
       const { store, repository } = mockStore({ village });
 
-      await expect(store.list(populations, village.id, { page: 2, limit: 10 }))
-        .resolves.toMatchObject({ page: 2, limit: 10, total: 1 });
-      expect(repository.findAndCount).toHaveBeenCalledWith(expect.objectContaining({
-        skip: 10,
-        take: 10,
-      }));
+      await expect(
+        store.list(populations, village.id, { page: 2, limit: 10 }),
+      ).resolves.toMatchObject({ page: 2, limit: 10, total: 1 });
+      expect(repository.findAndCount).toHaveBeenCalledWith(
+        expect.objectContaining({
+          skip: 10,
+          take: 10,
+        }),
+      );
     });
 
     it("should keep child listing empty results paginated", async () => {
@@ -124,7 +138,9 @@ describe("VillageService", () => {
 
     it("should return NotFoundException for a missing village", async () => {
       const { store } = mockStore({ village: null });
-      await expect(store.get(villages, "missing")).rejects.toBeInstanceOf(NotFoundException);
+      await expect(store.get(villages, "missing")).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
     });
   });
 
@@ -151,8 +167,16 @@ describe("VillageService", () => {
     it("should reject updates for stale or empty fields", async () => {
       const village = createVillage();
       const { store } = mockStore({ village });
-      await expect(store.update(villages, "actor-id", village.id, 2, { nameEn: "New" }, "Update")).rejects
-        .toBeInstanceOf(ConflictException);
+      await expect(
+        store.update(
+          villages,
+          "actor-id",
+          village.id,
+          2,
+          { nameEn: "New" },
+          "Update",
+        ),
+      ).rejects.toBeInstanceOf(ConflictException);
       expect(() =>
         store.update(villages, "actor-id", village.id, 1, {}, "Update"),
       ).toThrow(BadRequestException);
@@ -163,7 +187,13 @@ describe("VillageService", () => {
     it("should soft archive a village and leave it absent from active reads", async () => {
       const village = createVillage();
       const { store } = mockStore({ village });
-      await store.archive(villages, "actor-id", village.id, 1, "Archive record");
+      await store.archive(
+        villages,
+        "actor-id",
+        village.id,
+        1,
+        "Archive record",
+      );
       expect(village.archivedAt).toBeInstanceOf(Date);
       expect(village.version).toBe(2);
     });

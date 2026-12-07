@@ -15,7 +15,10 @@ module.exports = {
       preset: "ts-jest",
       testEnvironment: "node",
       transform: { "^.+\\.ts$": ["ts-jest", { tsconfig: "tsconfig.json" }] },
-      testMatch: ["<rootDir>/test/integration/**/*.spec.ts", "<rootDir>/test/integration/**/*.int-spec.ts"],
+      testMatch: [
+        "<rootDir>/test/integration/**/*.spec.ts",
+        "<rootDir>/test/integration/**/*.int-spec.ts",
+      ],
       setupFilesAfterEnv: [
         "<rootDir>/test/setup/jest.setup.ts",
         "<rootDir>/test/setup/jest.integration.setup.ts",
@@ -31,6 +34,7 @@ module.exports = {
     "!src/export-openapi.ts",
     "!src/database/cli.ts",
     "!src/**/*.module.ts",
+    "src/modules/sources/source.module.ts",
     "!src/**/*.dto.ts",
     "!src/**/*.entity.ts",
     "!database/migrations/**",

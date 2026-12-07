@@ -37,7 +37,9 @@ export async function connectTestDatabase(
 }
 
 /** Removes all application rows while preserving the schema. */
-export async function truncateTestDatabase(database: DataSource): Promise<void> {
+export async function truncateTestDatabase(
+  database: DataSource,
+): Promise<void> {
   if (!database.isInitialized) return;
   await database.transaction(async (manager) => {
     await manager.query(

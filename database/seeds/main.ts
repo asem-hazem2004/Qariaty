@@ -1,6 +1,8 @@
 import "reflect-metadata";
+import { writeLog } from "../../src/common/logging";
 import { readSettings } from "../../src/config/settings";
 import { createDatabase } from "../../src/database/database";
+import { SYNTHETIC_SEED_LOCK_ID } from "../../src/database/locks";
 import {
   Category,
   KnowledgeEntry,
@@ -20,7 +22,9 @@ async function main() {
   const db = await createDatabase(settings).initialize();
   try {
     await db.transaction(async (manager) => {
-      await manager.query("SELECT pg_advisory_xact_lock(671103)");
+      await manager.query("SELECT pg_advisory_xact_lock($1)", [
+        SYNTHETIC_SEED_LOCK_ID,
+      ]);
       if (await manager.existsBy(Village, { slug: "synthetic-demo" })) return;
       const source = await manager.save(Source, {
         title: "SYNTHETIC fixture metadata",
@@ -91,14 +95,16 @@ async function main() {
         },
       ]);
     });
-    console.log("Synthetic fixtures are available");
+    writeLog("info", { event: "database.synthetic_seed.completed" });
   } finally {
     await db.destroy();
   }
 }
 main().catch(() => {
-  console.error(
-    "Seed failed; check that migrations ran and configuration is development or test",
-  );
+  writeLog("error", {
+    event: "database.synthetic_seed.failed",
+    reason:
+      "Seed failed; check that migrations ran and configuration is development or test",
+  });
   process.exitCode = 1;
 });

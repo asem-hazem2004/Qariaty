@@ -10,7 +10,12 @@ describe("VillageSearchRepository", () => {
       const db = {} as DataSource;
       const repository = new VillageSearchRepository(db);
       const query = new VillageQuery();
-      Object.assign(query, { q: "Ram_lla", governorate: "Ramallah", limit: 10, page: 2 });
+      Object.assign(query, {
+        q: "Ram_lla",
+        governorate: "Ramallah",
+        limit: 10,
+        page: 2,
+      });
 
       const result = repository.build(query);
 
@@ -30,9 +35,11 @@ describe("VillageSearchRepository", () => {
 
   describe("list", () => {
     it("should return a page and remove the internal total field", async () => {
-      const db = { query: jest.fn().mockResolvedValue([
-        { id: "one", nameAr: "قرية", total: 1 },
-      ]) } as unknown as DataSource;
+      const db = {
+        query: jest
+          .fn()
+          .mockResolvedValue([{ id: "one", nameAr: "قرية", total: 1 }]),
+      } as unknown as DataSource;
       const repository = new VillageSearchRepository(db);
       const query = new VillageQuery();
 
@@ -45,14 +52,18 @@ describe("VillageSearchRepository", () => {
 
     it("should propagate repository/database errors", async () => {
       const error = new Error("database unavailable");
-      const db = { query: jest.fn().mockRejectedValue(error) } as unknown as DataSource;
+      const db = {
+        query: jest.fn().mockRejectedValue(error),
+      } as unknown as DataSource;
       const repository = new VillageSearchRepository(db);
 
       await expect(repository.list(new VillageQuery())).rejects.toBe(error);
     });
 
     it("should return an empty page when no rows are returned", async () => {
-      const db = { query: jest.fn().mockResolvedValue([]) } as unknown as DataSource;
+      const db = {
+        query: jest.fn().mockResolvedValue([]),
+      } as unknown as DataSource;
       const repository = new VillageSearchRepository(db);
 
       await expect(repository.list(new VillageQuery())).resolves.toMatchObject({

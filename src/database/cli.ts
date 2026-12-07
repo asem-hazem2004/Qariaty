@@ -4,6 +4,7 @@ import { readSettings } from "../config/settings";
 import { writeLog } from "../common/logging";
 import { hashPassword } from "../modules/auth/credentials";
 import { createDatabase } from "./database";
+import { ACCOUNT_MANAGEMENT_LOCK_ID } from "./locks";
 import { Account, AuditEvent, Role } from "./models";
 
 async function main() {
@@ -35,7 +36,9 @@ async function main() {
     }
     const passwordHash = await hashPassword(password, settings.BCRYPT_ROUNDS);
     await db.transaction(async (manager) => {
-      await manager.query("SELECT pg_advisory_xact_lock(671102)");
+      await manager.query("SELECT pg_advisory_xact_lock($1)", [
+        ACCOUNT_MANAGEMENT_LOCK_ID,
+      ]);
       const accounts = manager.getRepository(Account);
       if (await accounts.existsBy({ role: Role.ADMIN, active: true }))
         throw new Error("An active administrator already exists");

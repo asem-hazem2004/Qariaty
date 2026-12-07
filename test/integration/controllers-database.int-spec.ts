@@ -4,7 +4,13 @@ import request from "supertest";
 import { DataSource } from "typeorm";
 import { createApp } from "../../src/application";
 import { readSettings } from "../../src/config/settings";
-import { Account, Role, Source, SourceType, Village } from "../../src/database/models";
+import {
+  Account,
+  Role,
+  Source,
+  SourceType,
+  Village,
+} from "../../src/database/models";
 import { hashPassword } from "../../src/modules/auth/credentials";
 import {
   closeTestDatabase,
@@ -62,18 +68,24 @@ describe("controllers with real test database", () => {
       .expect(201);
 
     expect(create.body).not.toHaveProperty("password");
-    const saved = await database.getRepository(Source).findOneBy({ id: create.body.id });
-    expect(saved).toEqual(expect.objectContaining({
-      title: "Integration archive",
-      citation: "Archive box 12, record 4",
-    }));
+    const saved = await database
+      .getRepository(Source)
+      .findOneBy({ id: create.body.id });
+    expect(saved).toEqual(
+      expect.objectContaining({
+        title: "Integration archive",
+        citation: "Archive box 12, record 4",
+      }),
+    );
 
     const list = await request(app.getHttpServer())
       .get("/api/v1/sources")
       .set("Authorization", `Bearer ${adminToken}`)
       .query({ page: 1, limit: 20 })
       .expect(200);
-    expect(list.body.items).toEqual([expect.objectContaining({ id: create.body.id })]);
+    expect(list.body.items).toEqual([
+      expect.objectContaining({ id: create.body.id }),
+    ]);
   });
 
   it("creates and retrieves a village, and verifies pagination/database state", async () => {
@@ -90,11 +102,15 @@ describe("controllers with real test database", () => {
       .expect("Content-Type", /json/)
       .expect(201);
 
-    const saved = await database.getRepository(Village).findOneBy({ id: create.body.id });
-    expect(saved).toEqual(expect.objectContaining({
-      slug: "integration-village",
-      status: "PENDING",
-    }));
+    const saved = await database
+      .getRepository(Village)
+      .findOneBy({ id: create.body.id });
+    expect(saved).toEqual(
+      expect.objectContaining({
+        slug: "integration-village",
+        status: "PENDING",
+      }),
+    );
 
     await request(app.getHttpServer())
       .get(`/api/v1/villages/${create.body.id}`)

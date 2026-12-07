@@ -6,8 +6,8 @@ describe("unit test sanity", () => {
   });
 
   it("blocks databases that do not use the _test suffix", () => {
-    expect(() =>
-      assertTestDatabaseUrl("postgres://localhost/qaryati"),
-    ).toThrow(/does not end in _test/);
+    expect(() => assertTestDatabaseUrl("postgres://localhost/qaryati")).toThrow(
+      /does not end in _test/,
+    );
   });
 });

@@ -15,15 +15,29 @@ describe("Nominatim", () => {
   beforeEach(() => jest.clearAllMocks());
 
   it("should return parsed candidates and cache normalized queries", async () => {
-    const response = new Response(JSON.stringify([
-      { display_name: "Jifna, Palestine", lat: "32.015", lon: "35.208" },
-    ]), { status: 200, headers: { "content-type": "application/json" } });
+    const response = new Response(
+      JSON.stringify([
+        { display_name: "Jifna, Palestine", lat: "32.015", lon: "35.208" },
+      ]),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
     const request = jest.fn().mockResolvedValue(response);
-    const provider = new Nominatim(settings(), request as typeof fetch, () => 1000, async () => undefined);
+    const provider = new Nominatim(
+      settings(),
+      request as typeof fetch,
+      () => 1000,
+      async () => undefined,
+    );
 
     await expect(provider.lookup("  Jifna  ")).resolves.toMatchObject({
       available: true,
-      candidates: [{ displayName: "Jifna, Palestine", latitude: 32.015, longitude: 35.208 }],
+      candidates: [
+        {
+          displayName: "Jifna, Palestine",
+          latitude: 32.015,
+          longitude: 35.208,
+        },
+      ],
     });
     await provider.lookup("jifna");
     expect(request).toHaveBeenCalledTimes(1);
@@ -46,7 +60,10 @@ describe("Nominatim", () => {
 
   it("should return invalid_response for malformed JSON", async () => {
     const response = new Response("{", { status: 200 });
-    const provider = new Nominatim(settings(), jest.fn().mockResolvedValue(response) as typeof fetch);
+    const provider = new Nominatim(
+      settings(),
+      jest.fn().mockResolvedValue(response) as typeof fetch,
+    );
 
     await expect(provider.lookup("Jifna")).resolves.toMatchObject({
       available: false,
@@ -57,10 +74,14 @@ describe("Nominatim", () => {
   it("should return busy while the provider is cooling down", async () => {
     const provider = new Nominatim(
       settings(),
-      jest.fn().mockResolvedValue(new Response("[]", { status: 200 })) as typeof fetch,
+      jest
+        .fn()
+        .mockResolvedValue(new Response("[]", { status: 200 })) as typeof fetch,
       () => 100,
     );
-    await expect(provider.lookup("Jifna")).resolves.toMatchObject({ available: true });
+    await expect(provider.lookup("Jifna")).resolves.toMatchObject({
+      available: true,
+    });
     const result = await provider.lookup("Ramallah");
     expect(result.available).toBe(false);
     expect(result.reason).toBe("busy");
