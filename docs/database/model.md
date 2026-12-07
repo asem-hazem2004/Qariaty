@@ -76,9 +76,6 @@ erDiagram
     uuid reviewed_by FK
     timestamptz reviewed_at
     text rejection_reason
-    uuid reviewed_by FK
-    timestamptz reviewed_at
-    text rejection_reason
     timestamptz created_at
     timestamptz updated_at
     timestamptz archived_at
@@ -145,7 +142,6 @@ erDiagram
     text reason
     jsonb before
     jsonb after
-    text reason
     timestamptz created_at
   }
 ```
@@ -156,6 +152,31 @@ A different source can report a different population for the same year. Each sou
 
 The provenance and review-metadata constraints are not validated against legacy rows during migration, so existing records are preserved without fabricated backfills. New or updated records must meet the provenance rules. Common placeholder source values and reserved example domains are rejected, but the API cannot independently prove that a user-supplied citation is genuine.
 
+Sources have no update or delete endpoint. Application-created citations are
+therefore immutable; foreign keys also use restrictive deletion so a citation
+referenced by historical records cannot be removed. Unreferenced citations are
+retained as well, since the current application has no archive/delete policy.
+Legacy rows with missing or questionable provenance are preserved and should
+be reviewed manually rather than assigned invented sources.
+
 Current names and one overview live on the village. Historical claims and names have independent provenance and review. A categorized knowledge entry shares the same lifecycle across events, cultural heritage, landmarks, economy and facilities. Nearby places can point to an existing village or identify an external locality by name.
 
 A village row lock serializes mutations for one village, including child edits and archival. Version checks prevent stale updates. The data change and audit append commit together. Audit rows are append-only and capture actor, timestamp, required reason and before/after snapshots. Record submissions, edits, reviews and archival require a reason. New records are pending; authorized reviewers can verify or reject pending records, and can reject a verified record when correcting it. Rejections require a reason and record reviewer identity and time. Rejected records must be edited with a reason (which preserves the rejection in audit history and returns the item to pending) before a new verification. Verification rechecks record rules and source existence. Ordinary edits return a previously reviewed item to pending. Account and citation mutations use the same transaction rule; their global audit events have no village scope. Parent archival suppresses child reads and mutations while preserving audits. A requested review transition requires a citation and a version.
+
+For example, if two cited sources report different population values for the
+same village and year, both claims may be recorded as pending, but only one
+active claim can be verified. The Verifier compares the submitted citations,
+documents the decision in the required review reason, rejects the claim that
+should not be treated as current, and verifies the selected claim using its
+current version. Rejection and verification are separate audited transitions;
+neither deletes the competing claim or its prior snapshots. The values in this
+example are illustrative, not claims about a real village.
+
+The database schema is defined by the ordered migrations in
+`database/migrations/`: the initial relational model and constraints, partial
+`pg_trgm` search indexes, data-quality constraints, review/audit metadata and
+append-only triggers, then nullable village scope and an index for global audit
+events. Some quality and review constraints are added `NOT VALID` to preserve
+legacy rows while enforcing them on subsequent writes. The audit triggers
+protect against ordinary table DML but do not protect against a database owner
+who can change or disable them.

@@ -4,10 +4,13 @@
 
 Qaryati is a backend application for managing village information in a reliable, traceable, and verifiable way.
 
-This project focuses on two main improvements:
+The repository includes:
 
 - **Part 1 – Data Quality, Sources & Conflict Management:** Ensuring that village information is supported by valid references, properly reviewed, and protected against conflicting updates.
 - **Part 2 – External API Reliability & Integration Testing:** Improving the reliability of the OpenStreetMap Nominatim geocoding integration through timeout handling, retries, rate limiting, caching, and failure handling.
+- **Part 3 – Security:** JWT authentication, account roles, route authorization, safe logging, and transactional audit events.
+- **Part 4 – Testing:** Separate Jest unit and PostgreSQL integration projects, migration-backed fixtures, and generated OpenAPI documentation.
+- **Part 5 – Operations:** Docker Compose deployment, environment validation, migration/bootstrap commands, and documented performance-test status.
 
 ## Technology Stack
 
@@ -52,7 +55,7 @@ Additional validation includes:
 - Placeholder titles and citations are rejected.
 - Access dates cannot be earlier than publication dates.
 
-Sources are managed through the Sources API and can be reused by different village records.
+Sources are managed through the Sources API and can be reused by different village records. The API supports source creation and retrieval but no update or delete operation; restrictive foreign keys and this immutable application lifecycle preserve provenance.
 
 ### 2. Population Source Validation
 
@@ -66,6 +69,14 @@ The backend validates:
 - Reference dates must belong to the specified reference year and cannot be in the future.
 
 These rules help ensure that population information is traceable to its supporting reference.
+
+Different sources may make competing claims for the same year. For example,
+two valid citations could report different counts; this is illustrative only,
+not a claim about a real village. A Verifier reviews the citations, records the
+decision reason, rejects the claim that should not remain current, then
+verifies the selected claim with its current version. The rejected claim and
+its before/after audit snapshots remain available; resolution does not erase
+historical evidence.
 
 ### 3. Historical and Heritage References
 
@@ -81,6 +92,11 @@ The validation rules require references for:
 The backend also validates knowledge-entry categories and their allowed entry types.
 
 Historical event dates are only accepted for entries belonging to the history category.
+Illustrative supported entry shapes include a dated `HISTORY` `EVENT`, a
+`HERITAGE` `FOOD` or `CRAFT`, a `LANDMARK` `SPRING` or `ARCHAEOLOGICAL` site,
+an `ECONOMY` `CROP` or `AGRICULTURAL_PRODUCT`, and a `FACILITY` `SCHOOL` or
+`CLINIC`. Each entry must use a kind allowed for its category and cite a source
+where the category requires one.
 
 ### 4. Conflict-Resolution Rules
 
@@ -98,19 +114,11 @@ Database constraints provide additional protection against duplicate and conflic
 
 Tracked records use three review statuses:
 
-<<<<<<< HEAD
 | Status     | Description                                      |
 | ---------- | ------------------------------------------------ |
 | `PENDING`  | Information is submitted and waiting for review. |
 | `VERIFIED` | Information has been reviewed and accepted.      |
 | `REJECTED` | Information has been reviewed and rejected.      |
-=======
-| Status | Description |
-|---|---|
-| `PENDING` | Information is submitted and waiting for review. |
-| `VERIFIED` | Information has been reviewed and accepted. |
-| `REJECTED` | Information has been reviewed and rejected. |
->>>>>>> origin/zyan_branch
 
 Workflow rules:
 
@@ -160,7 +168,6 @@ Record changes and audit events are handled within database transactions.
 
 ### Part 1 Main Files
 
-<<<<<<< HEAD
 | File                                                | Responsibility                                              |
 | --------------------------------------------------- | ----------------------------------------------------------- |
 | `src/modules/sources/source.module.ts`              | Source creation, retrieval, and validation                  |
@@ -169,16 +176,6 @@ Record changes and audit events are handled within database transactions.
 | `src/modules/villages/village.dto.ts`               | Request validation                                          |
 | `database/migrations/1740000002000-data-quality.ts` | Data-quality database constraints                           |
 | `database/migrations/1740000003000-review-audit.ts` | Review metadata and audit controls                          |
-=======
-| File | Responsibility |
-|---|---|
-| `src/modules/sources/source.module.ts` | Source creation, retrieval, and validation |
-| `src/modules/villages/rules.ts` | Data validation and review rules |
-| `src/modules/villages/tracked-store.ts` | Record management, versioning, conflicts, and audit history |
-| `src/modules/villages/village.dto.ts` | Request validation |
-| `database/migrations/1740000002000-data-quality.ts` | Data-quality database constraints |
-| `database/migrations/1740000003000-review-audit.ts` | Review metadata and audit controls |
->>>>>>> origin/zyan_branch
 
 ### Part 1 Tests
 
@@ -254,19 +251,11 @@ Retryable failures include:
 
 Retry configuration:
 
-<<<<<<< HEAD
 | Variable                 | Default | Description            |
 | ------------------------ | ------: | ---------------------- |
 | `GEOCODER_MAX_RETRIES`   |     `2` | Maximum retry attempts |
 | `GEOCODER_RETRY_BASE_MS` |  `1200` | Initial retry delay    |
 | `GEOCODER_RETRY_MAX_MS`  | `10000` | Maximum retry delay    |
-=======
-| Variable | Default | Description |
-|---|---:|---|
-| `GEOCODER_MAX_RETRIES` | `2` | Maximum retry attempts |
-| `GEOCODER_RETRY_BASE_MS` | `1200` | Initial retry delay |
-| `GEOCODER_RETRY_MAX_MS` | `10000` | Maximum retry delay |
->>>>>>> origin/zyan_branch
 
 The retry delay increases exponentially and is capped by the configured maximum.
 
@@ -295,17 +284,10 @@ The geocoding adapter uses an in-memory cache to reduce unnecessary external req
 
 Configuration:
 
-<<<<<<< HEAD
 | Variable                     | Default | Description           |
 | ---------------------------- | ------: | --------------------- |
 | `GEOCODER_CACHE_TTL_SECONDS` | `86400` | Cache lifetime        |
 | `GEOCODER_CACHE_SIZE`        |   `500` | Maximum cache entries |
-=======
-| Variable | Default | Description |
-|---|---:|---|
-| `GEOCODER_CACHE_TTL_SECONDS` | `86400` | Cache lifetime |
-| `GEOCODER_CACHE_SIZE` | `500` | Maximum cache entries |
->>>>>>> origin/zyan_branch
 
 Cache behavior:
 
@@ -339,7 +321,6 @@ The integration handles provider failures without crashing the application.
 
 Possible response reasons include:
 
-<<<<<<< HEAD
 | Reason                 | Description                                                            |
 | ---------------------- | ---------------------------------------------------------------------- |
 | `disabled`             | Geocoding is disabled because no identifying User-Agent is configured. |
@@ -347,15 +328,6 @@ Possible response reasons include:
 | `provider_unavailable` | The provider or network request failed.                                |
 | `rate_limited`         | Nominatim returned HTTP 429.                                           |
 | `invalid_response`     | The provider returned invalid data.                                    |
-=======
-| Reason | Description |
-|---|---|
-| `disabled` | Geocoding is disabled because no identifying User-Agent is configured. |
-| `busy` | Another request is active or the request interval has not elapsed. |
-| `provider_unavailable` | The provider or network request failed. |
-| `rate_limited` | Nominatim returned HTTP 429. |
-| `invalid_response` | The provider returned invalid data. |
->>>>>>> origin/zyan_branch
 
 The adapter returns a controlled response containing an availability status, attribution, candidate list, and failure reason when applicable.
 
@@ -372,6 +344,15 @@ GEOCODER_USER_AGENT=Qaryati/1.0 (contact: your-email@example.com)
 Use a real, reachable contact address or an HTTPS contact page.
 
 If no valid User-Agent is configured, geocoding is disabled.
+
+After obtaining an access token, request candidates with:
+
+```powershell
+curl.exe -H "Authorization: Bearer <access-token>" "http://localhost:3000/api/v1/geocoding/candidates?q=Jifna"
+```
+
+The response contains provider attribution and candidate coordinates for
+review. It does not update a village automatically.
 
 ### 9. Integration Testing
 
@@ -498,7 +479,6 @@ The API uses the `/api/v1` prefix.
 
 # Available Commands
 
-<<<<<<< HEAD
 | Command                    | Description                       |
 | -------------------------- | --------------------------------- |
 | `npm ci`                   | Install dependencies              |
@@ -515,24 +495,6 @@ The API uses the `/api/v1` prefix.
 | `npm run db:seed`          | Seed the database                 |
 | `npm run db:bootstrap`     | Bootstrap the database            |
 | `npm run api:export`       | Export the OpenAPI specification  |
-=======
-| Command | Description |
-|---|---|
-| `npm ci` | Install dependencies |
-| `npm run build` | Compile TypeScript |
-| `npm start` | Start the compiled application |
-| `npm run dev` | Run the application in watch mode |
-| `npm run typecheck` | Check TypeScript types |
-| `npm run lint` | Run ESLint |
-| `npm test` | Run all Jest tests |
-| `npm run test:unit` | Run unit tests |
-| `npm run test:integration` | Run integration tests |
-| `npm run coverage` | Generate test coverage |
-| `npm run db:migrate` | Run database migrations |
-| `npm run db:seed` | Seed the database |
-| `npm run db:bootstrap` | Bootstrap the database |
-| `npm run api:export` | Export the OpenAPI specification |
->>>>>>> origin/zyan_branch
 
 ---
 
@@ -544,10 +506,18 @@ Qariaty/
 │   ├── migrations/
 │   └── seeds/
 ├── docs/
+│   ├── adr/
+│   ├── api/
+│   │   └── openapi.json
 │   ├── architecture/
-│   │   └── design.md
-│   └── database/
-│       └── model.md
+│   ├── database/
+│   ├── security/
+│   ├── TEST_REPORT.md
+│   └── configuration.md
+├── performance/
+│   ├── scenarios/
+│   ├── results/
+│   └── report.md
 ├── src/
 │   ├── common/
 │   ├── config/
@@ -561,12 +531,10 @@ Qariaty/
 │       ├── sources/
 │       └── villages/
 └── test/
+    ├── helpers/
     ├── integration/
-    │   └── nominatim.spec.ts
+    ├── setup/
     └── unit/
-        ├── data-quality-migrations.spec.ts
-        ├── source-validation.spec.ts
-        └── tracked-store.spec.ts
 ```
 
 # Documentation
@@ -575,16 +543,15 @@ Additional documentation is available in:
 
 - `docs/architecture/design.md` – System architecture and Nominatim integration design.
 - `docs/database/model.md` – Database model documentation.
-<<<<<<< HEAD
 - `docs/security/SECURITY_REVIEW.md` – Consolidated security review.
 - `docs/security/AUTHN_AUTHZ.md` – Authentication and authorization guide.
-=======
->>>>>>> origin/zyan_branch
+- `docs/configuration.md` – Runtime and deployment environment settings.
+- `docs/api/openapi.json` – Generated OpenAPI 3 specification.
+- `docs/adr/` – Retrospective architecture decision records.
 - `.env.example` – Environment configuration reference.
 
 # Deliverables Summary
 
-<<<<<<< HEAD
 | Assignment Part | Deliverables                                        |
 | --------------- | --------------------------------------------------- |
 | Part 1          | Improved data-quality workflow                      |
@@ -599,27 +566,65 @@ Additional documentation is available in:
 | Part 2          | Caching strategy                                    |
 | Part 2          | External API failure-handling tests                 |
 | Part 2          | Integration architecture documentation              |
-=======
-| Assignment Part | Deliverables |
-|---|---|
-| Part 1 | Improved data-quality workflow |
-| Part 1 | Source and reference validation |
-| Part 1 | Conflict-resolution rules |
-| Part 1 | Review workflow (`PENDING`, `VERIFIED`, `REJECTED`) |
-| Part 1 | Protection against conflicting updates |
-| Part 1 | Automated unit tests |
-| Part 2 | Reliable Nominatim geocoding integration |
-| Part 2 | Timeout and retry handling |
-| Part 2 | Rate-limit handling |
-| Part 2 | Caching strategy |
-| Part 2 | External API failure-handling tests |
-| Part 2 | Integration architecture documentation |
->>>>>>> origin/zyan_branch
+
+## Part 3 – Security and authorization
+
+Authentication uses short-lived HS256 bearer tokens, active-account resolution,
+and bcrypt password hashes. The global access guard protects routes unless
+explicitly marked public. Admin, Editor, Verifier, and Viewer permissions are
+documented in [Authentication and Authorization](docs/security/AUTHN_AUTHZ.md).
+The security review describes the automated evidence and deployment checks that
+remain environment-dependent; it is not a penetration-test report.
+
+## Part 4 – Tests and API contract
+
+Jest is split into unit and PostgreSQL integration projects. Integration tests
+require a disposable database name ending in `_test`; the helper enforces this
+before connecting. The current report records actual verification and
+environment limitations in [docs/TEST_REPORT.md](docs/TEST_REPORT.md). Generate
+the OpenAPI document after building with `npm run api:export`; the checked-in
+specification is [docs/api/openapi.json](docs/api/openapi.json).
+
+## Part 5 – Deployment and performance
+
+Docker Compose defines PostgreSQL, a migration job, and the API, with health
+checks and a persistent database volume. A disposable Compose deployment was
+verified; see [docs/TEST_REPORT.md](docs/TEST_REPORT.md). For setup, see
+[Docker deployment](#docker-deployment) and
+[runtime configuration](docs/configuration.md). The API port is bound to
+loopback by default; expose it through a configured reverse proxy for remote
+clients. The pinned k6 runner and guarded scenarios are ready, but no benchmark
+environment or measurements are available; see
+[performance/report.md](performance/report.md).
+
+## Docker deployment
+
+Copy `.env.example` to `.env`, set unique local passwords and a random JWT
+secret, then configure `DATABASE_URL` for local tools and
+`COMPOSE_DATABASE_URL` with the Compose service hostname `db`. Start the stack
+with `docker compose up --build -d`, inspect it with `docker compose ps` and
+`docker compose logs --tail=100`, and stop it with `docker compose down`.
+`docker compose down -v` deletes the persistent database volume and must only
+be used when intentionally discarding that database.
+
+Compose runs migrations before the application. The initial Admin is created
+separately with `npm run db:bootstrap` and the command-only
+`BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` variables. Do not put
+production secrets in source control or reuse local/test credentials in
+production.
+
+## Architecture decisions
+
+Retrospective ADRs document the current, code-backed decisions:
+
+- [ADR-001: Modular monolith and NestJS](docs/adr/ADR-001-modular-monolith.md)
+- [ADR-002: PostgreSQL, TypeORM, and search](docs/adr/ADR-002-postgresql-typeorm.md)
+- [ADR-003: Nominatim integration](docs/adr/ADR-003-nominatim.md)
 
 ## Conclusion
 
-These improvements strengthen the reliability and maintainability of Qaryati.
-
-Part 1 ensures that village information is supported by references, validated before storage, reviewed through a controlled workflow, and protected against conflicting updates.
-
-Part 2 ensures that external geocoding remains controlled and predictable when Nominatim experiences failures, delays, rate limits, or invalid responses.
+Qaryati provides source-backed village records, guarded review and archival
+workflows, transactional audit history, and bounded Nominatim integration.
+Deployment-specific credentials, a live provider request, and measured
+performance results must be verified in the target environment before claiming
+production readiness.

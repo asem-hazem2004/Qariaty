@@ -1,6 +1,9 @@
 # Architecture
 
-Qaryati exposes an authenticated, versioned knowledge API. A NestJS module owns its HTTP contract and application logic. TypeORM repositories and a dedicated SQL search repository provide persistence. Geocoding uses an injected port implemented by a replaceable HTTP adapter.
+Qaryati is a versioned REST API implemented as a NestJS modular monolith. Each
+module owns its route contract and application behavior. TypeORM handles
+ordinary persistence; village search is isolated in a parameterized SQL
+repository. Nominatim is accessed through an injected geocoder interface.
 
 ```mermaid
 flowchart LR
@@ -16,30 +19,104 @@ flowchart LR
   Audit --> DB
 ```
 
-Auth owns the account lifecycle and request identity. Villages owns identity, geography, names, population and categorized knowledge. Sources owns immutable citations. Geocoding only returns candidates for human review. Common infrastructure applies validation, structured errors, request tracing and throttling. Database configuration and migrations serve both CLI and runtime.
+## Module responsibilities
 
-The modular monolith keeps multi-record writes in one transaction and requires one application deployment. Strict Clean Architecture would wrap every persistence operation in ports and domain objects. Hexagonal architecture would prioritize adapters on every boundary. Either can improve substitution at a cost in mappings and navigation. Qaryati applies dependency inversion to the provider and isolates the selected raw SQL while using TypeORM for straightforward persistence. Microservices introduce network calls and distributed consistency and would make atomic verification and auditing harder. See [ADRs](../adr).
+- **Auth and accounts** validate credentials, issue and verify JWTs, resolve
+  active accounts, enforce role metadata, and manage accounts.
+- **Villages** own village identity, coordinates, names, population claims,
+  knowledge entries, nearby places, review, version checks, and archival.
+- **Sources** validate and create reusable citations. There is no source
+  update or delete API; source rows are immutable through the application.
+- **Geocoding** exposes candidate lookup. Candidates are suggestions only and
+  are not persisted or verified automatically.
+- **Common HTTP infrastructure** configures validation, CORS, throttling,
+  request IDs, structured logging, and consistent error responses.
+- **Database infrastructure** owns TypeORM configuration, migration ordering,
+  locks, and CLI operations.
 
-## Nominatim geocoding reliability
+The dependency direction is HTTP adapter to application/service rules to
+persistence or provider adapters. Village services depend on a geocoder
+interface rather than the Nominatim implementation. The module composition in
+`src/app.module.ts` is the runtime composition root.
 
-The authenticated geocoding endpoint calls the `Geocoder` port, implemented by the Nominatim adapter. It returns coordinate candidates for human review; it does not save or verify village coordinates. If `GEOCODER_USER_AGENT` is unset, the adapter is disabled and returns the normal empty fallback response. When set, configuration validation requires an application product/version followed by a parenthesized contact email or HTTPS contact URL, for example `Qaryati/1.0 (contact: geocoding@your-domain.org)`. Use a real, reachable contact; validation checks its format, not whether it can be reached.
+## Technology choices and trade-offs
 
-The adapter sends JSON search requests with this identifying `User-Agent`, disables redirects, and applies `GEOCODER_TIMEOUT_MS` (default 1800 ms). It permits one active lookup per process and enforces at least a one-second interval between provider requests (`GEOCODER_INTERVAL_MS`, default 1100 ms). Identical concurrent lookups share a request; other simultaneous or too-early requests receive `reason: "busy"`.
+NestJS and TypeScript provide modules, dependency injection, runtime DTO
+validation, and a consistent controller structure. PostgreSQL supplies
+relational constraints, transactions, partial indexes, advisory/row locks, and
+JSONB audit snapshots. TypeORM is used for entity persistence and migrations;
+this avoids hand-written SQL for ordinary record operations.
 
-Network errors and timeouts, plus HTTP 408, 500, 502, 503, and 504, are retryable. Retries are bounded by `GEOCODER_MAX_RETRIES` (default 2) and use exponential delays based on `GEOCODER_RETRY_BASE_MS` (default 1200 ms), capped by `GEOCODER_RETRY_MAX_MS` (default 10000 ms). The wait also respects the request interval. HTTP 429 and retryable server responses with `Retry-After` do not trigger immediate retries: the adapter sets a cooldown from either delta-seconds or an HTTP date. If the header is absent or invalid for a 429, it uses a 60-second cooldown.
+The village search repository uses raw SQL because it needs one parameterized
+query to combine village and historical-name matches, apply a validated
+sort allowlist, and return page rows with a consistent total count. Search
+terms and filters are bound parameters; sort expressions come only from a
+fixed map. PostgreSQL `pg_trgm` GIN indexes support substring matching over
+active Arabic/English village names and historical names. Query-plan and
+benchmark decisions still require measurements against the intended workload.
 
-Validated successful results, including valid empty result arrays, are cached in a bounded in-memory cache (`GEOCODER_CACHE_TTL_SECONDS`, default 86400 seconds; `GEOCODER_CACHE_SIZE`, default 500). Cache entries and request-rate state are per process and expire/reset with that process. Failed HTTP requests, malformed JSON, and invalid response structures are not cached. Candidate names must be non-empty, and latitude/longitude must be finite numbers within -90..90 and -180..180.
+The modular monolith keeps record mutations and audit insertion within one
+database transaction. A village row lock serializes changes within a village;
+optimistic versions reject stale client updates. A microservice split would
+add network and distributed-transaction complexity to these invariants and is
+not part of the current design.
 
-This process-local coordination is suitable for a single application instance. With multiple replicas or worker processes, each process has its own cache and rate limiter; their combined provider traffic can exceed the intended request budget, and identical requests may be repeated across processes. Before scaling out or sharing the provider quota among multiple services, add shared coordination (for example a distributed rate limiter/request lock and shared cache) so the aggregate traffic respects Nominatim's policy. Qaryati does not currently provide that distributed coordination.
+## Data lifecycle and transaction boundaries
 
-When the provider is unavailable, the adapter returns `available: false`, an empty `candidates` list, and a reason (`provider_unavailable`, `rate_limited`, `invalid_response`, `busy`, or `disabled`) rather than failing the application request. Warnings describe failure types without including the user's place query.
+Submissions begin in `PENDING`; reviewers can verify or reject them. An edit
+resets review state and increments the record version. Verification validates
+the current record and source again. Population claims permit competing sources
+but allow only one active verified claim per village and reference year. A
+replacement requires rejecting the previous claim first; audit snapshots
+preserve the prior state.
 
-The mocked adapter integration tests never call Nominatim. Run them with `npm run test:integration`; the entire configured Jest suite runs with `npm test`.
+Mutations, audit events, and account/source audit records use the same
+transaction. Application routes append audit events; database triggers reject
+UPDATE, DELETE, and TRUNCATE on the audit table. A database owner can alter
+those triggers or write directly to domain tables, so this is not protection
+against privileged database operators. Parent archival hides child records
+from ordinary reads without deleting their history.
 
-## Delivery sequence
+## Validation and error responses
 
-1. Define schema, access roles and API conventions.
-2. Implement configuration, migrations, auth and village resources.
-3. Add provider integration, documentation, tests and container deployment.
-4. Measure the baseline on a disposable workload, inspect database plans and repeat after applying the search optimization.
-5. Record actual results and trace the requirements to code and verification.
+DTOs are grouped with the related module. The global validation pipe transforms
+input, rejects unknown fields, and omits submitted values from validation
+errors. UUID route parameters are parsed before service lookup. Errors use a
+stable response containing `statusCode`, `code`, `message`, and `requestId`;
+validation errors may include field-level messages. Internal errors return a
+generic message and log only safe metadata.
+
+## External API, caching, and scaling
+
+The geocoding module calls the Nominatim adapter through the `Geocoder` port.
+It validates provider response structure and coordinates, applies bounded
+timeouts/retries, respects `Retry-After`, and requires an identifying
+User-Agent before making requests. Successful results use a bounded,
+process-local cache. Rate limiting, single-flight request coalescing, and
+cooldown state are also process-local. Multiple replicas therefore need shared
+coordination to enforce an aggregate provider request budget.
+
+There is no application-data cache outside geocoding. The current API reads
+directly from PostgreSQL; adding a distributed cache would require explicit
+invalidation rules for edits, reviews, and archival and is not justified by
+measured performance evidence yet.
+
+## Observability and environments
+
+HTTP request IDs are returned in `X-Request-Id` and included in structured
+request logs. Request/response bodies, authorization headers, passwords, and
+raw exception messages are not logged. The API has development, test, and
+production configuration through validated environment settings. Docker
+Compose runs PostgreSQL, a migration job, and the API; migration completion
+precedes application startup. Database and API ports bind to loopback by
+default and should be exposed through deployment-specific networking or a
+reverse proxy.
+
+## Architecture Decision Records
+
+These are retrospective records of the current implementation, not evidence
+that a formal decision was made at project inception:
+
+- [ADR-001: Modular monolith and NestJS](../adr/ADR-001-modular-monolith.md)
+- [ADR-002: PostgreSQL, TypeORM, and search](../adr/ADR-002-postgresql-typeorm.md)
+- [ADR-003: Nominatim integration](../adr/ADR-003-nominatim.md)

@@ -1,66 +1,95 @@
 # Test Execution Report
 
-**Run date:** 2026-12-07
-**Latest run:** `test:ci`, 71.444 seconds
-**Repeatability:** Three consecutive runs passed with 37 suites and 238 tests each.
+**Latest run:** 2026-12-07
+**Command:** `npm run test:ci`
+**Database:** Fresh disposable PostgreSQL 17 container, no persistent volume
+**Duration:** 77.128 seconds
 
-## Summary
+## Result
 
-| Suites | Tests | Passed | Failed | Skipped | Duration |
-| -----: | ----: | -----: | -----: | ------: | -------: |
-|     37 |   238 |    238 |      0 |       0 | 71.444 s |
+| Suites | Tests | Passed | Failed | Skipped |
+| -----: | ----: | -----: | -----: | ------: |
+|     37 |   238 |    238 |      0 |       0 |
 
-Coverage thresholds are 70% for statements, branches, functions, and lines. The latest run exceeded each threshold.
+| Coverage scope |       Statements |         Branches |        Functions |            Lines |
+| -------------- | ---------------: | ---------------: | ---------------: | ---------------: |
+| Global         | 96.91% (847/874) | 86.17% (243/282) | 96.83% (153/158) | 97.47% (772/792) |
 
-| Scope          |        Statements |         Branches |        Functions |             Lines |
-| -------------- | ----------------: | ---------------: | ---------------: | ----------------: |
-| Global         |  96.79% (846/874) | 85.81% (242/282) | 96.83% (153/158) |  97.47% (772/792) |
-| Services       |  94.04% (347/369) | 87.16% (129/148) |   92.75% (64/69) |  94.72% (323/341) |
-| Controllers    | 100.00% (110/110) |     85.71% (6/7) |  100.00% (30/30) | 100.00% (102/102) |
-| Auth module    |  99.32% (146/147) |   94.12% (32/34) |  100.00% (26/26) |  99.24% (130/131) |
-| Raw SQL search |   100.00% (35/35) |    100.00% (5/5) |    100.00% (6/6) |   100.00% (31/31) |
+The configured minimum is 70% for statements, branches, functions, and lines.
+The latest run exceeded all four thresholds. The run includes unit and
+PostgreSQL integration projects; integration helpers applied the migrations to
+the fresh database before executing tests. The container was removed after the
+run.
 
-Coverage groups are based on the source files in each scope: service implementations (including the source service module), `*.controller.ts` files, all auth-module files, and `VillageSearchRepository`.
+The separate `npm run test:unit` run completed with **19 suites / 105 tests
+passed**. `npm run lint`, `npm run typecheck`, and `npm run build` also passed
+after dependencies were restored with `npm ci`.
 
-## Test inventory
+## Test areas covered
 
-| Area                                                                                 |   Tests |
-| ------------------------------------------------------------------------------------ | ------: |
-| Village CRUD                                                                         |      38 |
-| Population & History                                                                 |       8 |
-| Auth                                                                                 |      48 |
-| Validation                                                                           |      36 |
-| Transactions                                                                         |      12 |
-| Raw SQL                                                                              |      18 |
-| Other (permissions, rate limits, CORS, geocoding, logging, settings, and migrations) |      78 |
-| **Total**                                                                            | **238** |
+The executed suites cover authentication and JWT handling, role and route
+authorization, IDOR protection, CORS, rate limits, password handling,
+validation, village CRUD and archival, population/history records, transactions
+and rollback, audit events, PostgreSQL search, logging, Nominatim behavior,
+configuration, and migrations. The integration suites use an actual disposable
+PostgreSQL database rather than replacing persistence tests with mocks.
 
-Counts are grouped by their focused test suites; each test is counted once.
+Nominatim behavior is tested with controlled HTTP responses. The suite does
+not send requests to the public provider. A test-only User-Agent is configured
+for integration setup; it is not contact information for deployment.
 
-## Bugs found and fixed
+## Quality and API checks
 
-No behavior bugs or failing tests were found during the baseline run. There were no remaining `// BUG:` comments. The literal `TODO` in `source-validation.spec.ts` is test input for placeholder validation, not a code comment.
+| Check                           | Result                                                                                                |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `npm run lint`                  | Passed                                                                                                |
+| `npm run typecheck`             | Passed                                                                                                |
+| `npm run build`                 | Passed                                                                                                |
+| `npm run format:check`          | Passed after documentation formatting                                                                 |
+| `npm run api:export`            | Generated `docs/api/openapi.json`; JSON and operation counts validated                                |
+| `docker compose config --quiet` | Passed                                                                                                |
+| Disposable Docker Compose       | Passed: migrations, health, bootstrap, duplicate-Admin guard, restart persistence, and runtime checks |
 
-The baseline quality checks did identify two unused imports, which were removed. The final lint, format, and build checks passed. No bug-fix commit was needed.
+## Prior run and correction
 
-## Known limitations and recommendations
+An initial full-suite attempt reached PostgreSQL but failed 45 tests because
+the developer-local `.env` contained a geocoder User-Agent that did not satisfy
+current configuration validation. The tracked `.env.test` fixture now supplies
+a clearly test-only signing key and non-routable User-Agent. The final run
+passed all tests with that isolated fixture; no value from the developer-local
+`.env` was copied into documentation or committed.
 
-- Tests require a disposable PostgreSQL database whose name ends in `_test`. Integration helpers refuse other database names.
-- Nominatim tests use controlled provider responses; they do not depend on a live external service.
-- The raw SQL coverage row is for the village-search repository. The health query’s success and broken-connection responses are integration-tested. CLI bootstrap and synthetic-seed commands are not directly invoked by Jest; add command-level tests if those flows change.
-- Global coverage still has uncovered branches (85.81%); consider adding focused tests for the remaining HTTP/configuration branches when those behaviors change.
+## Remaining verification limits
 
-## How to run
+- Docker Compose was verified with temporary credentials and an isolated
+  project/volume: migrations completed before app startup; DB/API health checks
+  passed; bootstrap created one Admin and rejected a second active Admin;
+  the Admin row survived a normal DB/app restart; the runtime user was `node`;
+  inspected app logs did not contain the temporary password or signing secret.
+  This does not verify production deployment settings or every failure-log path.
+- CLI bootstrap was verified through Compose but is not directly invoked by
+  Jest. The synthetic seed command was not run.
+- No live Nominatim request was made because deployment contact information
+  was not configured or verified.
+- No k6 performance measurement is available. See
+  [performance/report.md](../performance/report.md).
+- Automated tests are not penetration testing or an independent production
+  deployment review.
 
-Set `DATABASE_URL` to a disposable PostgreSQL database ending in `_test`, then run:
+## Reproduction
+
+Use an isolated PostgreSQL database whose name ends in `_test`. Integration
+helpers refuse other database names and truncate the application tables.
+Never point the suite at a database containing data that must be preserved.
 
 ```powershell
-$env:NODE_ENV = "test"
-$env:DATABASE_URL = "postgres://<user>:<URL-encoded-password>@127.0.0.1:<port>/<database>_test"
+npm ci
+npm run test:unit
+npm run test:integration
 npm run test:ci
 npm run lint
+npm run typecheck
 npm run format:check
 npm run build
+npm run api:export
 ```
-
-The repository already defines `test:ci` as the CI-friendly full Jest suite with coverage; no additional test script or workflow was needed.
