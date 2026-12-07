@@ -4,8 +4,11 @@ coverage/
 .env
 .env.*
 !.env.example
+!.env.test
+!.env.test.example
 .local/
 *.log
 /requirements.pdf
 plan-files/
 what-to-do-file.md
+copilot-test-prompts/copilot-test-prompts
